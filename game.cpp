@@ -1,0 +1,525 @@
+#include <iostream>
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+#include <cmath>
+#include <vector>
+#include <algorithm>
+#include "imgui/imgui.h"
+#include "imgui/imgui_impl_glfw.h"
+#include "imgui/imgui_impl_opengl3.h"
+#include <fstream>
+#include <ctime>
+#include <unordered_map>
+
+using namespace std;
+
+const unsigned int SCR_WIDTH = 800;
+const unsigned int SCR_HEIGHT = 800;
+
+struct Vertex
+{
+    glm::vec3 Position;
+    glm::vec3 Normal;
+    glm::vec2 TexCoords;
+};
+
+void framebuffer_size_callback(GLFWwindow *window, int width, int height);
+void generateCuboid(float width, float height, float depth,
+                    std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
+void generateCylinder(float radius, float width, int sectors,
+                      std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
+
+const char *vertexShaderSource = "#version 330 core\n"
+                                 "layout (location = 0) in vec3 aPos;\n"
+                                 "layout (location = 1) in vec3 aNormal;\n"
+                                 "layout (location = 2) in vec2 aTex;\n"
+                                 "uniform mat4 model;\n"
+                                 "uniform mat4 view;\n"
+                                 "uniform mat4 projection;\n"
+                                 "out vec3 FragPos;\n"
+                                 "out vec3 Normal;\n"
+                                 "void main()\n"
+                                 "{\n"
+                                 "FragPos = vec3(model * vec4(aPos, 1.0));\n"
+                                 "Normal = mat3(transpose(inverse(model))) * aNormal;\n"
+                                 " gl_Position = projection * view * model * vec4(aPos, 1.0);\n"
+                                 "}\0";
+
+const char *fragmentShaderSource = "#version 330 core\n"
+                                   "out vec4 FragColor;\n"
+                                   "in vec3 FragPos;\n"
+                                   "in vec3 Normal;\n"
+                                   "uniform vec3 lightPos;\n"
+                                   "uniform vec3 viewPos;\n"
+                                   "uniform vec4 ourColour;\n"
+                                   "void main()\n"
+                                   "{\n"
+                                   "float ambientStrength = 0.2;\n"
+                                   "vec3 ambient = ambientStrength * ourColour.rgb;\n"
+                                   "vec3 norm = normalize(Normal);\n"
+                                   "vec3 lightDir = normalize(lightPos - FragPos);\n"
+                                   "float diff = max(dot(norm, lightDir), 0.0);\n"
+                                   "vec3 diffuse = diff * ourColour.rgb;\n"
+                                   "float specularStrength = 0.9;\n"
+                                   "vec3 viewDir = normalize(viewPos - FragPos);\n"
+                                   "vec3 reflectDir = reflect(-lightDir, norm);\n"
+                                   "float shininess = 64.0;\n"
+                                   "float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);\n"
+                                   "vec3 specular = specularStrength * spec * vec3(1.0);\n"
+                                   "vec3 result = ambient + diffuse + specular;\n"
+                                   "FragColor = vec4(result, 1.0);\n"
+                                   "}\0";
+
+float camx = 0, camy = 0, camz = 0;
+class Shader
+{
+public:
+    unsigned int ID;
+
+    Shader(const char *vertexCode, const char *fragmentCode)
+    {
+        unsigned int vertex, fragment;
+
+        vertex = glCreateShader(GL_VERTEX_SHADER);
+        glShaderSource(vertex, 1, &vertexCode, NULL);
+        glCompileShader(vertex);
+        checkCompileErrors(vertex, "VERTEX");
+
+        fragment = glCreateShader(GL_FRAGMENT_SHADER);
+        glShaderSource(fragment, 1, &fragmentCode, NULL);
+        glCompileShader(fragment);
+        checkCompileErrors(fragment, "FRAGMENT");
+
+        ID = glCreateProgram();
+        glAttachShader(ID, vertex);
+        glAttachShader(ID, fragment);
+        glLinkProgram(ID);
+        checkCompileErrors(ID, "PROGRAM");
+
+        glDeleteShader(vertex);
+        glDeleteShader(fragment);
+    }
+
+    void use() const
+    {
+        glUseProgram(ID);
+    }
+
+    void setMat4(const std::string &name, const glm::mat4 &mat) const
+    {
+        glUniformMatrix4fv(getUniformLocation(name), 1, GL_FALSE, glm::value_ptr(mat));
+    }
+    void setVec4(const std::string &name, float x, float y, float z, float w) const
+    {
+        glUniform4f(getUniformLocation(name), x, y, z, w);
+    }
+    void setFloat(const std::string &name, float value) const
+    {
+        glUniform1f(getUniformLocation(name), value);
+    }
+
+private:
+    mutable std::unordered_map<std::string, int> uniformLocationCache;
+
+    int getUniformLocation(const std::string &name) const
+    {
+        // Check if the location is already cached
+        if (uniformLocationCache.find(name) != uniformLocationCache.end())
+        {
+            return uniformLocationCache[name];
+        }
+
+        // If not cached, query OpenGL
+        int location = glGetUniformLocation(ID, name.c_str());
+
+        // Optional: It's good practice to warn if a uniform is missing or optimized away by the compiler
+        if (location == -1)
+        {
+            std::cout << "Warning: uniform '" << name << "' doesn't exist or is not used!" << std::endl;
+        }
+
+        // Store it in the cache for next time
+        uniformLocationCache[name] = location;
+        return location;
+    }
+
+    void checkCompileErrors(unsigned int shader, std::string type)
+    {
+        int success;
+        char infoLog[1024];
+        if (type != "PROGRAM")
+        {
+            glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
+            if (!success)
+            {
+                glGetShaderInfoLog(shader, 1024, NULL, infoLog);
+                std::cout << "ERROR::SHADER_COMPILATION_ERROR of type: " << type << "\n"
+                          << infoLog << "\n";
+            }
+        }
+        else
+        {
+            glGetProgramiv(shader, GL_LINK_STATUS, &success);
+            if (!success)
+            {
+                glGetProgramInfoLog(shader, 1024, NULL, infoLog);
+                std::cout << "ERROR::PROGRAM_LINKING_ERROR of type: " << type << "\n"
+                          << infoLog << "\n";
+            }
+        }
+    }
+};
+
+class Mesh
+{
+public:
+    unsigned int VAO, VBO, EBO;
+    int indexCount;
+
+    Mesh(const vector<Vertex> &vertices, const vector<unsigned int> &indices)
+    {
+        indexCount = indices.size();
+
+        glGenVertexArrays(1, &VAO);
+        glGenBuffers(1, &VBO);
+        glGenBuffers(1, &EBO);
+
+        glBindVertexArray(VAO);
+
+        glBindBuffer(GL_ARRAY_BUFFER, VBO);
+        glBufferData(GL_ARRAY_BUFFER,
+                     vertices.size() * sizeof(Vertex),
+                     vertices.data(),
+                     GL_STATIC_DRAW);
+
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                     indices.size() * sizeof(unsigned int),
+                     indices.data(),
+                     GL_STATIC_DRAW);
+
+        // position
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
+                              sizeof(Vertex), (void *)0);
+        glEnableVertexAttribArray(0);
+
+        // normal
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE,
+                              sizeof(Vertex), (void *)offsetof(Vertex, Normal));
+        glEnableVertexAttribArray(1);
+
+        // texcoords
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE,
+                              sizeof(Vertex), (void *)offsetof(Vertex, TexCoords));
+        glEnableVertexAttribArray(2);
+
+        glBindVertexArray(0);
+    }
+
+    void draw() const
+    {
+        glBindVertexArray(VAO);
+        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
+    }
+};
+
+class Car
+{
+public:
+    glm::vec3 position;
+    float rotationAngle;
+    float speed;
+    float wheelRotation;
+
+    Car() : position(0.0f), rotationAngle(0.0f), speed(0.0f), wheelRotation(0.0f) {}
+
+    void draw(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh)
+    {
+        // transform for the whole car
+        glm::mat4 model = glm::mat4(1.0f);
+        model = glm::translate(model, position);
+        model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0, 1, 0));
+
+        // body
+        shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f);
+        glm::mat4 bodyBase = glm::scale(model, glm::vec3(2.0f, 0.5f, 4.0f));
+        shader.setMat4("model", bodyBase);
+        cubeMesh.draw();
+
+        // cabin
+        shader.setVec4("ourColour", 0.1f, 0.4f, 0.8f, 1.0f);
+        glm::mat4 cabin = glm::translate(model, glm::vec3(0.0f, 0.5f, -0.5f));
+        cabin = glm::scale(cabin, glm::vec3(1.5f, 0.6f, 2.0f));
+        shader.setMat4("model", cabin);
+        cubeMesh.draw();
+
+        // wheels
+        shader.setVec4("ourColour", 1.0f, 0.05f, 0.05f, 1.0f);
+        drawWheel(shader, wheelMesh, model, glm::vec3(1.1f, -0.2f, 1.2f));   // front left
+        drawWheel(shader, wheelMesh, model, glm::vec3(-1.1f, -0.2f, 1.2f));  // front right
+        drawWheel(shader, wheelMesh, model, glm::vec3(1.1f, -0.2f, -1.2f));  // rear left
+        drawWheel(shader, wheelMesh, model, glm::vec3(-1.1f, -0.2f, -1.2f)); // rear right
+    }
+
+private:
+    void drawWheel(Shader &s, Mesh &m, glm::mat4 parentModel, glm::vec3 offset)
+    {
+        glm::mat4 wheelModel = glm::translate(parentModel, offset);
+        wheelModel = glm::rotate(wheelModel, glm::radians(wheelRotation), glm::vec3(1.0f, 0.0f, 0.0f));
+        wheelModel = glm::rotate(wheelModel, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        wheelModel = glm::scale(wheelModel, glm::vec3(0.4f, 0.8f, 0.8f)); // Cylinder shape
+        s.setMat4("model", wheelModel);
+        m.draw();
+    }
+};
+
+int main()
+{
+    srand(time(0));
+    glfwInit();
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+    glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+    glfwWindowHint(GLFW_SAMPLES, 4);
+    GLFWwindow *window = glfwCreateWindow(SCR_WIDTH, SCR_HEIGHT, "LearnOpenGL", NULL, NULL);
+    if (window == NULL)
+    {
+        cout << "Failed to create GLFW window" << "\n";
+        glfwTerminate();
+        return -1;
+    }
+
+    glfwMakeContextCurrent(window);
+    glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
+
+    if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
+    {
+        cout << "Failed to initialize GLAD" << "\n";
+        return -1;
+    }
+    glEnable(GL_MULTISAMPLE);
+    // IMGUI INITIALIZATION
+    IMGUI_CHECKVERSION();
+    ImGui::CreateContext();
+    ImGuiIO &io = ImGui::GetIO();
+    (void)io;
+    ImGui::StyleColorsDark();
+    ImGui_ImplGlfw_InitForOpenGL(window, true);
+    ImGui_ImplOpenGL3_Init("#version 330 core");
+
+    glEnable(GL_DEPTH_TEST);
+    glViewport(0, 0, SCR_WIDTH, SCR_HEIGHT);
+
+    Shader shader(vertexShaderSource, fragmentShaderSource);
+    Car car;
+
+    vector<Vertex> cubeVertices;
+    vector<unsigned int> cubeIndices;
+    generateCuboid(1.0f, 1.0f, 1.0f, cubeVertices, cubeIndices);
+
+    Mesh cubeMesh(cubeVertices, cubeIndices);
+
+    vector<Vertex> cylV;
+    vector<unsigned int> cylI;
+    generateCylinder(0.5f, 0.3f, 20, cylV, cylI);
+    Mesh wheelMesh(cylV, cylI);
+
+    while (!glfwWindowShouldClose(window))
+    {
+        ImGui_ImplOpenGL3_NewFrame();
+        ImGui_ImplGlfw_NewFrame();
+        ImGui::NewFrame();
+
+        glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+        ImGui::Begin("Camera Director");
+        ImGui::SliderFloat("Camera X (L/R)", &camx, -10.0f, 10.0f);
+        ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 10.0f);
+        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -10.0f, 10.0f);
+        ImGui::End();
+        glm::mat4 view = glm::lookAt(
+            glm::vec3(camx, camy, camz), // camera position
+            glm::vec3(0.0f, 0.0f, 0.0f), // look at
+            glm::vec3(0.0f, 1.0f, 0.0f)  // up vector
+        );
+
+        glm::mat4 projection = glm::perspective(
+            glm::radians(45.0f),
+            (float)SCR_WIDTH / SCR_HEIGHT,
+            0.1f,
+            100.0f);
+
+        shader.use();
+
+        glm::mat4 identity = glm::mat4(1.0f);
+        shader.setMat4("model", identity);
+        shader.setMat4("view", view);
+        shader.setMat4("projection", projection);
+        shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f); // blue car
+
+        glm::vec3 lightPos = glm::vec3(5.0f, 5.0f, 5.0f);
+        glm::vec3 cameraPos = glm::vec3(camx, camy, camz);
+
+        shader.setVec4("lightPos", lightPos.x, lightPos.y, lightPos.z, 1.0f);
+        shader.setVec4("viewPos", cameraPos.x, cameraPos.y, cameraPos.z, 1.0f);
+
+        car.draw(shader, cubeMesh, wheelMesh);
+
+        ImGui::Render();
+        ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+        glfwSwapBuffers(window);
+        glfwPollEvents();
+    }
+    ImGui_ImplOpenGL3_Shutdown();
+    ImGui_ImplGlfw_Shutdown();
+    ImGui::DestroyContext();
+    glfwTerminate();
+    return 0;
+}
+
+void framebuffer_size_callback(GLFWwindow *window, int width, int height)
+{
+    glViewport(0, 0, width, height);
+}
+
+void generateCuboid(float width, float height, float depth,
+                    std::vector<Vertex> &vertices, std::vector<unsigned int> &indices)
+{
+    float w = width / 2.0f;
+    float h = height / 2.0f;
+    float d = depth / 2.0f;
+
+    // 24 Vertices: Position, Normal, TexCoord
+    vertices = {
+        // Front face (Z = d)
+        {{-w, -h, d}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
+        {{w, -h, d}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
+        {{w, h, d}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}},
+        {{-w, h, d}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
+        // Back face (Z = -d)
+        {{-w, -h, -d}, {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}},
+        {{-w, h, -d}, {0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}},
+        {{w, h, -d}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}},
+        {{w, -h, -d}, {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}},
+        // Left face (X = -w)
+        {{-w, -h, -d}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
+        {{-w, -h, d}, {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
+        {{-w, h, d}, {-1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
+        {{-w, h, -d}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
+        // Right face (X = w)
+        {{w, -h, -d}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
+        {{w, h, -d}, {1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
+        {{w, h, d}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
+        {{w, -h, d}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
+        // Top face (Y = h)
+        {{-w, h, -d}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}},
+        {{-w, h, d}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
+        {{w, h, d}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
+        {{w, h, -d}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
+        // Bottom face (Y = -h)
+        {{-w, -h, -d}, {0.0f, -1.0f, 0.0f}, {0.0f, 0.0f}},
+        {{w, -h, -d}, {0.0f, -1.0f, 0.0f}, {1.0f, 0.0f}},
+        {{w, -h, d}, {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f}},
+        {{-w, -h, d}, {0.0f, -1.0f, 0.0f}, {0.0f, 1.0f}},
+    };
+
+    indices = {
+        0, 1, 2, 0, 2, 3,       // Front
+        4, 5, 6, 4, 6, 7,       // Back
+        8, 9, 10, 8, 10, 11,    // Left
+        12, 13, 14, 12, 14, 15, // Right
+        16, 17, 18, 16, 18, 19, // Top
+        20, 21, 22, 20, 22, 23  // Bottom
+    };
+}
+void generateCylinder(float radius, float width, int sectors,
+                      std::vector<Vertex> &vertices, std::vector<unsigned int> &indices)
+{
+    float hw = width / 2.0f;
+    float sectorStep = 2 * M_PI / sectors;
+
+    // curved side
+    for (int i = 0; i <= sectors; ++i)
+    {
+        float sectorAngle = i * sectorStep;
+        float x = radius * cos(sectorAngle);
+        float y = radius * sin(sectorAngle);
+
+        glm::vec3 normal = glm::normalize(glm::vec3(x, y, 0.0f));
+
+        vertices.push_back({{x, y, hw}, normal, {(float)i / sectors, 1.0f}});
+        vertices.push_back({{x, y, -hw}, normal, {(float)i / sectors, 0.0f}});
+    }
+
+    for (int i = 0; i < sectors; ++i)
+    {
+        int k1 = i * 2;
+        int k2 = k1 + 1;
+        int k3 = k1 + 2;
+        int k4 = k1 + 3;
+
+        indices.push_back(k1);
+        indices.push_back(k2);
+        indices.push_back(k3);
+        indices.push_back(k2);
+        indices.push_back(k4);
+        indices.push_back(k3);
+    }
+
+    // top cap
+    int topCenterIdx = vertices.size();
+    vertices.push_back({{0.0f, 0.0f, hw}, {0.0f, 0.0f, 1.0f}, {0.5f, 0.5f}});
+
+    for (int i = 0; i <= sectors; ++i)
+    {
+        float sectorAngle = i * sectorStep;
+        float x = radius * cos(sectorAngle);
+        float y = radius * sin(sectorAngle);
+
+        float u = (x / radius) * 0.5f + 0.5f;
+        float v = (y / radius) * 0.5f + 0.5f;
+
+        vertices.push_back({{x, y, hw}, {0.0f, 0.0f, 1.0f}, {u, v}});
+    }
+
+    // triangle fan indices for the top cap (anti-clockwise)
+    for (int i = 0; i < sectors; ++i)
+    {
+        indices.push_back(topCenterIdx);
+        indices.push_back(topCenterIdx + i + 1);
+        indices.push_back(topCenterIdx + i + 2);
+    }
+
+    // bottom cap
+    int bottomCenterIdx = vertices.size();
+    // center vertex for the bottom cap
+    vertices.push_back({{0.0f, 0.0f, -hw}, {0.0f, 0.0f, -1.0f}, {0.5f, 0.5f}});
+
+    // perimeter vertices for the bottom cap
+    for (int i = 0; i <= sectors; ++i)
+    {
+        float sectorAngle = i * sectorStep;
+        float x = radius * cos(sectorAngle);
+        float y = radius * sin(sectorAngle);
+
+        float u = (x / radius) * 0.5f + 0.5f;
+        float v = (y / radius) * 0.5f + 0.5f;
+
+        vertices.push_back({{x, y, -hw}, {0.0f, 0.0f, -1.0f}, {u, v}});
+    }
+
+    // triangle fan indices for the bottom cap
+    // (i+2 comes before i+1 to reverse the winding order for the bottom)
+    for (int i = 0; i < sectors; ++i)
+    {
+        indices.push_back(bottomCenterIdx);
+        indices.push_back(bottomCenterIdx + i + 2);
+        indices.push_back(bottomCenterIdx + i + 1);
+    }
+}
