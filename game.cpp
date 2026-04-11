@@ -26,17 +26,6 @@ struct Vertex
     glm::vec2 TexCoords;
 };
 
-void framebuffer_size_callback(GLFWwindow *window, int width, int height);
-
-void generateCuboid(float width, float height, float depth,
-                    std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
-
-void generateCylinder(float radius, float width, int sectors,
-                      std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
-
-void generateTrack(float innerR, float outerR, int segments, vector<Vertex> &vertices,
-                   vector<unsigned int> &indices);
-
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
                                  "layout (location = 1) in vec3 aNormal;\n"
@@ -254,20 +243,22 @@ public:
 class Car
 {
 public:
+    float trackRadius;
     glm::vec3 position;
     float rotationAngle;
     float speed;
     float wheelRotation;
-    float trackRadius;
     float angle;
     glm::vec3 bodySize;
     glm::vec3 cabinSize;
     float wheelScale;
+    glm::vec3 direction;
 
-    Car(float radius) : position(0.0f), rotationAngle(0.0f), speed(0.0f), wheelRotation(0.0f), trackRadius(radius), angle(0.0f),
+    Car(float radius) : trackRadius(radius), position(glm::vec3(trackRadius, 0.6f, 0.0f)), rotationAngle(0.0f), speed(0.0f), wheelRotation(0.0f), angle(0.0f),
                         bodySize(2.0f, 0.5f, 4.0f),
                         cabinSize(1.5f, 0.6f, 2.0f),
-                        wheelScale(1.0f) {}
+                        wheelScale(1.0f),
+                        direction(glm::vec3(0.0f, 0.0f, 1.0f)) {}
 
     void draw(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh)
     {
@@ -299,16 +290,26 @@ public:
 
     void update()
     {
-        angle += speed;
+        speed *= 0.99f;
+        position += direction * speed;
 
-        position.x = trackRadius * cos(angle);
-        position.z = trackRadius * sin(angle);
+        float dist = sqrt(position.x * position.x + position.z * position.z);
+
+        float error = dist - trackRadius;
+
+        float correction = 0.1f;
+
+        if (dist > 0.0f)
+        {
+            position.x -= correction * error * (position.x / dist);
+            position.z -= correction * error * (position.z / dist);
+        }
+
         position.y = 0.6f;
-        // face tangent direction
-        rotationAngle = -glm::degrees(angle);
+        rotationAngle = glm::degrees(atan2(-direction.x, -direction.z));
 
         // wheel rotation
-        wheelRotation += speed * 50.0f;
+        wheelRotation -= speed * 50.0f;
     }
 
 private:
@@ -317,11 +318,24 @@ private:
         glm::mat4 wheelModel = glm::translate(parentModel, offset);
         wheelModel = glm::rotate(wheelModel, glm::radians(wheelRotation), glm::vec3(1.0f, 0.0f, 0.0f));
         wheelModel = glm::rotate(wheelModel, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        wheelModel = glm::scale(wheelModel, glm::vec3(0.4f, 0.8f, 0.8f) * wheelScale); // Cylinder shape
+        wheelModel = glm::scale(wheelModel, glm::vec3(0.8f, 0.8f, 0.8f) * wheelScale); // Cylinder shape
         s.setMat4("model", wheelModel);
         m.draw();
     }
 };
+
+void framebuffer_size_callback(GLFWwindow *window, int width, int height);
+
+void generateCuboid(float width, float height, float depth,
+                    std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
+
+void generateCylinder(float radius, float width, int sectors,
+                      std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
+
+void generateTrack(float innerR, float outerR, int segments, vector<Vertex> &vertices,
+                   vector<unsigned int> &indices);
+
+void processInput(GLFWwindow *window, Car &car);
 
 int main()
 {
@@ -408,6 +422,7 @@ int main()
             0.1f,
             100.0f);
 
+        processInput(window, car);
         car.update();
 
         shader.use();
@@ -623,4 +638,35 @@ void generateTrack(float innerR, float outerR, int segments,
         indices.push_back(k + 3);
         indices.push_back(k + 2);
     }
+}
+void processInput(GLFWwindow *window, Car &car)
+{
+    if (glfwGetKey(window, GLFW_KEY_F) == GLFW_PRESS)
+        car.speed -= 0.0005f;
+
+    if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
+        car.speed += 0.0005f;
+
+    if (abs(car.speed) < 0.0001f)
+        car.speed = 0.0f;
+
+    // clamp speed
+    car.speed = glm::clamp(car.speed, -0.05f, 0.05f);
+
+    float turnSpeed = 0.02f;
+
+    if (glfwGetKey(window, GLFW_KEY_L) == GLFW_PRESS)
+    {
+        float angle = turnSpeed;
+        glm::mat4 rot = glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0, 1, 0));
+        car.direction = glm::vec3(rot * glm::vec4(car.direction, 0.0f));
+    }
+
+    if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS)
+    {
+        float angle = -turnSpeed;
+        glm::mat4 rot = glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0, 1, 0));
+        car.direction = glm::vec3(rot * glm::vec4(car.direction, 0.0f));
+    }
+    car.direction = glm::normalize(car.direction);
 }
