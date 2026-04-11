@@ -27,10 +27,15 @@ struct Vertex
 };
 
 void framebuffer_size_callback(GLFWwindow *window, int width, int height);
+
 void generateCuboid(float width, float height, float depth,
                     std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
+
 void generateCylinder(float radius, float width, int sectors,
                       std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
+
+void generateTrack(float innerR, float outerR, int segments, vector<Vertex> &vertices,
+                   vector<unsigned int> &indices);
 
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
@@ -81,6 +86,10 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "}\0";
 
 float camx = 0.0f, camy = 3.0f, camz = 10.0f;
+float trackinnerRadius = 4.0f;
+float trackouterRadius = 7.0f;
+float trackRadius = (trackinnerRadius + trackouterRadius) / 2.0f;
+
 class Shader
 {
 public:
@@ -249,8 +258,16 @@ public:
     float rotationAngle;
     float speed;
     float wheelRotation;
+    float trackRadius;
+    float angle;
+    glm::vec3 bodySize;
+    glm::vec3 cabinSize;
+    float wheelScale;
 
-    Car() : position(0.0f), rotationAngle(0.0f), speed(0.0f), wheelRotation(0.0f) {}
+    Car(float radius) : position(0.0f), rotationAngle(0.0f), speed(0.0f), wheelRotation(0.0f), trackRadius(radius), angle(0.0f),
+                        bodySize(2.0f, 0.5f, 4.0f),
+                        cabinSize(1.5f, 0.6f, 2.0f),
+                        wheelScale(1.0f) {}
 
     void draw(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh)
     {
@@ -261,14 +278,14 @@ public:
 
         // body
         shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f);
-        glm::mat4 bodyBase = glm::scale(model, glm::vec3(2.0f, 0.5f, 4.0f));
+        glm::mat4 bodyBase = glm::scale(model, bodySize);
         shader.setMat4("model", bodyBase);
         cubeMesh.draw();
 
         // cabin
         shader.setVec4("ourColour", 0.1f, 0.4f, 0.8f, 1.0f);
         glm::mat4 cabin = glm::translate(model, glm::vec3(0.0f, 0.5f, -0.5f));
-        cabin = glm::scale(cabin, glm::vec3(1.5f, 0.6f, 2.0f));
+        cabin = glm::scale(cabin, cabinSize);
         shader.setMat4("model", cabin);
         cubeMesh.draw();
 
@@ -280,13 +297,27 @@ public:
         drawWheel(shader, wheelMesh, model, glm::vec3(-1.1f, -0.2f, -1.2f)); // rear right
     }
 
+    void update()
+    {
+        angle += speed;
+
+        position.x = trackRadius * cos(angle);
+        position.z = trackRadius * sin(angle);
+        position.y = 0.6f;
+        // face tangent direction
+        rotationAngle = -glm::degrees(angle);
+
+        // wheel rotation
+        wheelRotation += speed * 50.0f;
+    }
+
 private:
     void drawWheel(Shader &s, Mesh &m, glm::mat4 parentModel, glm::vec3 offset)
     {
         glm::mat4 wheelModel = glm::translate(parentModel, offset);
         wheelModel = glm::rotate(wheelModel, glm::radians(wheelRotation), glm::vec3(1.0f, 0.0f, 0.0f));
         wheelModel = glm::rotate(wheelModel, glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        wheelModel = glm::scale(wheelModel, glm::vec3(0.4f, 0.8f, 0.8f)); // Cylinder shape
+        wheelModel = glm::scale(wheelModel, glm::vec3(0.4f, 0.8f, 0.8f) * wheelScale); // Cylinder shape
         s.setMat4("model", wheelModel);
         m.draw();
     }
@@ -331,7 +362,7 @@ int main()
     glViewport(0, 0, SCR_WIDTH, SCR_HEIGHT);
 
     Shader shader(vertexShaderSource, fragmentShaderSource);
-    Car car;
+    Car car(trackRadius);
 
     vector<Vertex> cubeVertices;
     vector<unsigned int> cubeIndices;
@@ -343,6 +374,13 @@ int main()
     vector<unsigned int> cylI;
     generateCylinder(0.5f, 0.3f, 20, cylV, cylI);
     Mesh wheelMesh(cylV, cylI);
+
+    vector<Vertex> trackV;
+    vector<unsigned int> trackI;
+
+    generateTrack(trackinnerRadius, trackouterRadius, 100, trackV, trackI);
+
+    Mesh trackMesh(trackV, trackI);
 
     while (!glfwWindowShouldClose(window))
     {
@@ -356,7 +394,7 @@ int main()
         ImGui::Begin("Camera Director");
         ImGui::SliderFloat("Camera X (L/R)", &camx, -10.0f, 10.0f);
         ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 10.0f);
-        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -10.0f, 10.0f);
+        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -20.0f, 20.0f);
         ImGui::End();
         glm::mat4 view = glm::lookAt(
             glm::vec3(camx, camy, camz), // camera position
@@ -369,6 +407,8 @@ int main()
             (float)SCR_WIDTH / SCR_HEIGHT,
             0.1f,
             100.0f);
+
+        car.update();
 
         shader.use();
 
@@ -385,6 +425,13 @@ int main()
         shader.setVec3("viewPos", cameraPos);
 
         car.draw(shader, cubeMesh, wheelMesh);
+
+        shader.setVec4("ourColour", 0.1f, 0.1f, 0.1f, 1.0f); // asphalt
+
+        glm::mat4 trackModel = glm::mat4(1.0f);
+        shader.setMat4("model", trackModel);
+
+        trackMesh.draw();
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -537,5 +584,43 @@ void generateCylinder(float radius, float width, int sectors,
         indices.push_back(bottomCenterIdx);
         indices.push_back(bottomCenterIdx + i + 2);
         indices.push_back(bottomCenterIdx + i + 1);
+    }
+}
+
+void generateTrack(float innerR, float outerR, int segments,
+                   vector<Vertex> &vertices,
+                   vector<unsigned int> &indices)
+{
+    float step = 2 * M_PI / segments;
+
+    for (int i = 0; i <= segments; i++)
+    {
+        float angle = i * step;
+        float cosA = cos(angle);
+        float sinA = sin(angle);
+
+        // outer edge
+        vertices.push_back({{outerR * cosA, 0.0f, outerR * sinA},
+                            {0.0f, 1.0f, 0.0f},
+                            {1.0f, (float)i / segments}});
+
+        // inner edge
+        vertices.push_back({{innerR * cosA, 0.0f, innerR * sinA},
+                            {0.0f, 1.0f, 0.0f},
+                            {0.0f, (float)i / segments}});
+    }
+
+    // indices
+    for (int i = 0; i < segments; i++)
+    {
+        int k = i * 2;
+
+        indices.push_back(k);
+        indices.push_back(k + 1);
+        indices.push_back(k + 2);
+
+        indices.push_back(k + 1);
+        indices.push_back(k + 3);
+        indices.push_back(k + 2);
     }
 }
