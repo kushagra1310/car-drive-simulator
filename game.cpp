@@ -51,6 +51,9 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "uniform vec3 lightPos;\n"
                                    "uniform vec3 viewPos;\n"
                                    "uniform vec4 ourColour;\n"
+                                   "uniform float specularStrength;\n"
+                                   "uniform float shininess;\n"
+
                                    "void main()\n"
                                    "{\n"
                                    "float ambientStrength = 0.08;\n"
@@ -61,11 +64,9 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "float diff = max(dot(norm, lightDir), 0.0);\n"
                                    "vec3 diffuse = diff * ourColour.rgb;\n"
 
-                                   "float specularStrength = 1.5;\n"
                                    "vec3 viewDir = normalize(viewPos - FragPos);\n"
                                    "vec3 reflectDir = reflect(-lightDir, norm);\n"
 
-                                   "float shininess = 200.0;\n"
                                    "float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);\n"
 
                                    "vec3 specular = specularStrength * spec * vec3(1.0f);\n"
@@ -280,6 +281,8 @@ public:
         shader.setMat4("model", cabin);
         cubeMesh.draw();
 
+        shader.setFloat("specularStrength", 0.1f);
+        shader.setFloat("shininess", 8.0f);
         // wheels
         shader.setVec4("ourColour", 1.0f, 0.05f, 0.05f, 1.0f);
         drawWheel(shader, wheelMesh, model, glm::vec3(1.1f, -0.2f, 1.2f));   // front left
@@ -432,6 +435,8 @@ int main()
         shader.setMat4("view", view);
         shader.setMat4("projection", projection);
         shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f); // blue car
+        shader.setFloat("specularStrength", 1.5f);
+        shader.setFloat("shininess", 200.0f);
 
         glm::vec3 lightPos = glm::vec3(2.0f, 4.0f, 2.0f);
         glm::vec3 cameraPos = glm::vec3(camx, camy, camz);
@@ -442,7 +447,8 @@ int main()
         car.draw(shader, cubeMesh, wheelMesh);
 
         shader.setVec4("ourColour", 0.1f, 0.1f, 0.1f, 1.0f); // asphalt
-
+        shader.setFloat("specularStrength", 0.0f);
+        shader.setFloat("shininess", 2.0f);
         glm::mat4 trackModel = glm::mat4(1.0f);
         shader.setMat4("model", trackModel);
 
