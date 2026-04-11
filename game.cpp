@@ -50,30 +50,37 @@ const char *vertexShaderSource = "#version 330 core\n"
 
 const char *fragmentShaderSource = "#version 330 core\n"
                                    "out vec4 FragColor;\n"
+
                                    "in vec3 FragPos;\n"
                                    "in vec3 Normal;\n"
+
                                    "uniform vec3 lightPos;\n"
                                    "uniform vec3 viewPos;\n"
                                    "uniform vec4 ourColour;\n"
                                    "void main()\n"
                                    "{\n"
-                                   "float ambientStrength = 0.2;\n"
+                                   "float ambientStrength = 0.08;\n"
                                    "vec3 ambient = ambientStrength * ourColour.rgb;\n"
+
                                    "vec3 norm = normalize(Normal);\n"
                                    "vec3 lightDir = normalize(lightPos - FragPos);\n"
                                    "float diff = max(dot(norm, lightDir), 0.0);\n"
                                    "vec3 diffuse = diff * ourColour.rgb;\n"
-                                   "float specularStrength = 0.9;\n"
+
+                                   "float specularStrength = 1.5;\n"
                                    "vec3 viewDir = normalize(viewPos - FragPos);\n"
                                    "vec3 reflectDir = reflect(-lightDir, norm);\n"
-                                   "float shininess = 64.0;\n"
+
+                                   "float shininess = 200.0;\n"
                                    "float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);\n"
-                                   "vec3 specular = specularStrength * spec * vec3(1.0);\n"
+
+                                   "vec3 specular = specularStrength * spec * vec3(1.0f);\n"
+
                                    "vec3 result = ambient + diffuse + specular;\n"
                                    "FragColor = vec4(result, 1.0);\n"
                                    "}\0";
 
-float camx = 0, camy = 0, camz = 0;
+float camx = 0.0f, camy = 3.0f, camz = 10.0f;
 class Shader
 {
 public:
@@ -115,6 +122,15 @@ public:
     void setVec4(const std::string &name, float x, float y, float z, float w) const
     {
         glUniform4f(getUniformLocation(name), x, y, z, w);
+    }
+    void setVec3(const std::string &name, float x, float y, float z) const
+    {
+        glUniform3f(getUniformLocation(name), x, y, z);
+    }
+
+    void setVec3(const std::string &name, const glm::vec3 &value) const
+    {
+        glUniform3fv(getUniformLocation(name), 1, &value[0]);
     }
     void setFloat(const std::string &name, float value) const
     {
@@ -362,11 +378,11 @@ int main()
         shader.setMat4("projection", projection);
         shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f); // blue car
 
-        glm::vec3 lightPos = glm::vec3(5.0f, 5.0f, 5.0f);
+        glm::vec3 lightPos = glm::vec3(2.0f, 4.0f, 2.0f);
         glm::vec3 cameraPos = glm::vec3(camx, camy, camz);
 
-        shader.setVec4("lightPos", lightPos.x, lightPos.y, lightPos.z, 1.0f);
-        shader.setVec4("viewPos", cameraPos.x, cameraPos.y, cameraPos.z, 1.0f);
+        shader.setVec3("lightPos", lightPos);
+        shader.setVec3("viewPos", cameraPos);
 
         car.draw(shader, cubeMesh, wheelMesh);
 
