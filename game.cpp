@@ -13,6 +13,8 @@
 #include <fstream>
 #include <ctime>
 #include <unordered_map>
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
 
 using namespace std;
 
@@ -26,6 +28,16 @@ struct Vertex
     glm::vec2 TexCoords;
 };
 
+struct Building
+{
+    glm::vec3 position;
+    glm::vec3 scale;
+    glm::vec3 color;
+    int type;
+    float fanSpeed;
+    float lightPhase;
+};
+
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
                                  "layout (location = 1) in vec3 aNormal;\n"
@@ -35,10 +47,12 @@ const char *vertexShaderSource = "#version 330 core\n"
                                  "uniform mat4 projection;\n"
                                  "out vec3 FragPos;\n"
                                  "out vec3 Normal;\n"
+                                 "out vec2 TexCoords;\n"
                                  "void main()\n"
                                  "{\n"
                                  "FragPos = vec3(model * vec4(aPos, 1.0));\n"
                                  "Normal = mat3(transpose(inverse(model))) * aNormal;\n"
+                                 "TexCoords = aTex;\n"
                                  " gl_Position = projection * view * model * vec4(aPos, 1.0);\n"
                                  "}\0";
 
@@ -47,7 +61,9 @@ const char *fragmentShaderSource = "#version 330 core\n"
 
                                    "in vec3 FragPos;\n"
                                    "in vec3 Normal;\n"
-
+                                   "in vec2 TexCoords;\n"
+                                   "uniform bool useTexture;\n"
+                                   "uniform sampler2D texture1;\n"
                                    "uniform vec3 lightPos;\n"
                                    "uniform vec3 viewPos;\n"
                                    "uniform vec4 ourColour;\n"
@@ -57,12 +73,18 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "void main()\n"
                                    "{\n"
                                    "float ambientStrength = 0.08;\n"
-                                   "vec3 ambient = ambientStrength * ourColour.rgb;\n"
+                                   "vec3 baseColor;\n"
+                                   "if (useTexture)\n"
+                                   "baseColor = texture(texture1, TexCoords).rgb;\n"
+                                   "else\n"
+                                   "baseColor = ourColour.rgb;\n"
+
+                                   "vec3 ambient = ambientStrength * baseColor;\n"
 
                                    "vec3 norm = normalize(Normal);\n"
                                    "vec3 lightDir = normalize(lightPos - FragPos);\n"
                                    "float diff = max(dot(norm, lightDir), 0.0);\n"
-                                   "vec3 diffuse = diff * ourColour.rgb;\n"
+                                   "vec3 diffuse = diff * baseColor;\n"
 
                                    "vec3 viewDir = normalize(viewPos - FragPos);\n"
                                    "vec3 reflectDir = reflect(-lightDir, norm);\n"
@@ -79,6 +101,8 @@ float camx = 0.0f, camy = 3.0f, camz = 10.0f;
 float trackinnerRadius = 4.0f;
 float trackouterRadius = 7.0f;
 float trackRadius = (trackinnerRadius + trackouterRadius) / 2.0f;
+float fanAngle = 0.0f;
+float fanSpeed = 0.01f;
 
 class Shader
 {
@@ -134,6 +158,10 @@ public:
     void setFloat(const std::string &name, float value) const
     {
         glUniform1f(getUniformLocation(name), value);
+    }
+    void setBool(const std::string &name, bool value) const
+    {
+        glUniform1i(getUniformLocation(name), value);
     }
 
 private:
@@ -340,6 +368,8 @@ void generateTrack(float innerR, float outerR, int segments, vector<Vertex> &ver
 
 void processInput(GLFWwindow *window, Car &car);
 
+unsigned int loadTexture(const char *path);
+
 int main()
 {
     srand(time(0));
@@ -366,6 +396,11 @@ int main()
         return -1;
     }
     glEnable(GL_MULTISAMPLE);
+
+    unsigned int brickTex = loadTexture("brick.jpg");
+    unsigned int woodTex = loadTexture("wood.jpg");
+    unsigned int glassTex = loadTexture("glass.jpg");
+
     // IMGUI INITIALIZATION
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -399,6 +434,40 @@ int main()
 
     Mesh trackMesh(trackV, trackI);
 
+    vector<Building> buildings;
+
+    int numBuildings = 5;
+    float radius = trackouterRadius + 3.0f;
+
+    for (int i = 0; i < numBuildings; i++)
+    {
+        float angle = i * (2 * M_PI / numBuildings);
+
+        Building b;
+
+        int floors = 1 + rand() % 3;
+        float height = floors * 2.0f;
+
+        b.scale = glm::vec3(2.0f, height, 2.0f);
+
+        b.position = glm::vec3(
+            radius * cos(angle),
+            b.scale.y / 2.0f,
+            radius * sin(angle));
+
+        b.type = rand() % 3;
+
+        b.color = glm::vec3(
+            (rand() % 100) / 100.0f,
+            (rand() % 100) / 100.0f,
+            (rand() % 100) / 100.0f);
+
+        b.fanSpeed = 0.01f + (rand() % 100) / 10000.0f;
+        b.lightPhase = rand() % 100;
+
+        buildings.push_back(b);
+    }
+
     while (!glfwWindowShouldClose(window))
     {
         ImGui_ImplOpenGL3_NewFrame();
@@ -411,7 +480,7 @@ int main()
         ImGui::Begin("Camera Director");
         ImGui::SliderFloat("Camera X (L/R)", &camx, -10.0f, 10.0f);
         ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 10.0f);
-        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -20.0f, 20.0f);
+        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -30.0f, 30.0f);
         ImGui::End();
         glm::mat4 view = glm::lookAt(
             glm::vec3(camx, camy, camz), // camera position
@@ -427,8 +496,12 @@ int main()
 
         processInput(window, car);
         car.update();
+        fanAngle += fanSpeed;
 
         shader.use();
+
+        glActiveTexture(GL_TEXTURE0);
+        glUniform1i(glGetUniformLocation(shader.ID, "texture1"), 0);
 
         glm::mat4 identity = glm::mat4(1.0f);
         shader.setMat4("model", identity);
@@ -443,7 +516,7 @@ int main()
 
         shader.setVec3("lightPos", lightPos);
         shader.setVec3("viewPos", cameraPos);
-
+        shader.setBool("useTexture", false);
         car.draw(shader, cubeMesh, wheelMesh);
 
         shader.setVec4("ourColour", 0.1f, 0.1f, 0.1f, 1.0f); // asphalt
@@ -453,6 +526,77 @@ int main()
         shader.setMat4("model", trackModel);
 
         trackMesh.draw();
+
+        for (auto &b : buildings)
+        {
+            glm::mat4 model = glm::mat4(1.0f);
+            model = glm::translate(model, b.position);
+            model = glm::scale(model, b.scale);
+
+            shader.setMat4("model", model);
+            shader.setVec4("ourColour", b.color.x, b.color.y, b.color.z, 1.0f);
+
+            // matte surface
+            shader.setFloat("specularStrength", 0.1f);
+            shader.setFloat("shininess", 8.0f);
+
+            shader.setBool("useTexture", true);
+
+            glActiveTexture(GL_TEXTURE0);
+
+            if (b.type == 0)
+                glBindTexture(GL_TEXTURE_2D, brickTex);
+            else if (b.type == 1)
+                glBindTexture(GL_TEXTURE_2D, woodTex);
+            else
+                glBindTexture(GL_TEXTURE_2D, glassTex);
+
+            cubeMesh.draw();
+        }
+        shader.setBool("useTexture", false);
+        for (auto &b : buildings)
+        {
+            glm::vec3 top = b.position + glm::vec3(0.0f, b.scale.y, 0.0f);
+
+            glm::mat4 fan = glm::mat4(1.0f);
+            fan = glm::translate(fan, top);
+
+            fan = glm::rotate(fan, fanAngle, glm::vec3(0, 0, 1));
+
+            fan = glm::scale(fan, glm::vec3(1.5f, 0.2f, 0.2f));
+
+            shader.setMat4("model", fan);
+            shader.setVec4("ourColour", 0.8f, 0.8f, 0.2f, 1.0f);
+
+            cubeMesh.draw();
+        }
+
+        float time = glfwGetTime();
+        float swing = 30.0f * sin(time);
+
+        for (int i = 0; i < buildings.size(); i++)
+        {
+            auto &b = buildings[i];
+
+            glm::vec3 top = b.position + glm::vec3(0.0f, b.scale.y + 0.5f, 0.0f);
+
+            glm::mat4 light = glm::mat4(1.0f);
+            light = glm::translate(light, top);
+
+            light = glm::rotate(light, glm::radians(swing), glm::vec3(0, 1, 0));
+
+            light = glm::scale(light, glm::vec3(0.3f));
+
+            shader.setMat4("model", light);
+
+            float r = (i % 3 == 0);
+            float g = (i % 3 == 1);
+            float bcol = (i % 3 == 2);
+
+            shader.setVec4("ourColour", r, g, bcol, 1.0f);
+
+            cubeMesh.draw();
+        }
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -647,7 +791,7 @@ void generateTrack(float innerR, float outerR, int segments,
 }
 void processInput(GLFWwindow *window, Car &car)
 {
-    if (glfwGetKey(window, GLFW_KEY_F) == GLFW_PRESS)
+    if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
         car.speed -= 0.0005f;
 
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
@@ -661,18 +805,65 @@ void processInput(GLFWwindow *window, Car &car)
 
     float turnSpeed = 0.02f;
 
-    if (glfwGetKey(window, GLFW_KEY_L) == GLFW_PRESS)
+    if (glfwGetKey(window, GLFW_KEY_A) == GLFW_PRESS)
     {
         float angle = turnSpeed;
         glm::mat4 rot = glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0, 1, 0));
         car.direction = glm::vec3(rot * glm::vec4(car.direction, 0.0f));
     }
 
-    if (glfwGetKey(window, GLFW_KEY_R) == GLFW_PRESS)
+    if (glfwGetKey(window, GLFW_KEY_D) == GLFW_PRESS)
     {
         float angle = -turnSpeed;
         glm::mat4 rot = glm::rotate(glm::mat4(1.0f), angle, glm::vec3(0, 1, 0));
         car.direction = glm::vec3(rot * glm::vec4(car.direction, 0.0f));
     }
     car.direction = glm::normalize(car.direction);
+
+    if (glfwGetKey(window, GLFW_KEY_UP) == GLFW_PRESS)
+        fanSpeed += 0.0005f;
+
+    if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)
+        fanSpeed -= 0.0005f;
+}
+
+unsigned int loadTexture(const char *path)
+{
+    unsigned int texture;
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    int width, height, nrChannels;
+    unsigned char *data = stbi_load(path, &width, &height, &nrChannels, 0);
+
+    if (!data)
+    {
+        cout << " Failed to load texture: " << path << endl;
+        return 0;
+    }
+
+    GLenum format;
+    if (nrChannels == 1)
+        format = GL_RED;
+    else if (nrChannels == 3)
+        format = GL_RGB;
+    else if (nrChannels == 4)
+        format = GL_RGBA;
+    else
+    {
+        cout << " Unknown channel count: " << nrChannels << endl;
+        stbi_image_free(data);
+        return 0;
+    }
+
+    glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
+    glGenerateMipmap(GL_TEXTURE_2D);
+
+    stbi_image_free(data);
+    return texture;
 }
