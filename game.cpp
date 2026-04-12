@@ -477,6 +477,11 @@ int main()
         glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
+        static float lastFrameTime = glfwGetTime();
+        float currentFrameTime = glfwGetTime();
+        float deltaTime = currentFrameTime - lastFrameTime;
+        lastFrameTime = currentFrameTime;
+
         ImGui::Begin("Camera Director");
         ImGui::SliderFloat("Camera X (L/R)", &camx, -10.0f, 10.0f);
         ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 10.0f);
@@ -496,7 +501,7 @@ int main()
 
         processInput(window, car);
         car.update();
-        fanAngle += fanSpeed;
+        fanAngle += deltaTime * fanSpeed * 100.0f;
 
         shader.use();
 
@@ -529,8 +534,12 @@ int main()
 
         for (auto &b : buildings)
         {
+            glm::vec3 toRoad = glm::normalize(glm::vec3(0, 0, 0) - b.position);
+            float angleToRoad = atan2(toRoad.x, toRoad.z);
+
             glm::mat4 model = glm::mat4(1.0f);
             model = glm::translate(model, b.position);
+            model = glm::rotate(model, angleToRoad, glm::vec3(0, 1, 0));
             model = glm::scale(model, b.scale);
 
             shader.setMat4("model", model);
@@ -556,13 +565,31 @@ int main()
         shader.setBool("useTexture", false);
         for (auto &b : buildings)
         {
-            glm::vec3 top = b.position + glm::vec3(0.0f, b.scale.y, 0.0f);
+            glm::vec3 toRoad = glm::normalize(glm::vec3(0, 0, 0) - b.position);
+            float angleToRoad = atan2(toRoad.x, toRoad.z);
+
+            float standLocalY = b.scale.y / 2.0f + 0.5f;
+            float standLocalZ = -b.scale.z / 2.0f;
+
+            glm::mat4 stand = glm::mat4(1.0f);
+            stand = glm::translate(stand, b.position);
+            stand = glm::rotate(stand, angleToRoad, glm::vec3(0, 1, 0));
+
+            stand = glm::translate(stand, glm::vec3(0.0f, standLocalY, -standLocalZ));
+            stand = glm::scale(stand, glm::vec3(0.2f, 1.0f, 0.2f));
+
+            shader.setMat4("model", stand);
+            shader.setVec4("ourColour", 0.3f, 0.3f, 0.3f, 1.0f);
+            cubeMesh.draw();
+
+            // glm::vec3 top = b.position + glm::vec3(0.0f, b.scale.y, 0.3f);
 
             glm::mat4 fan = glm::mat4(1.0f);
-            fan = glm::translate(fan, top);
+            fan = glm::translate(fan, b.position);
+            fan = glm::rotate(fan, angleToRoad, glm::vec3(0, 1, 0));
+            fan = glm::translate(fan, glm::vec3(0.0f, standLocalY + 0.3f, -standLocalZ + 0.25f));
 
             fan = glm::rotate(fan, fanAngle, glm::vec3(0, 0, 1));
-
             fan = glm::scale(fan, glm::vec3(1.5f, 0.2f, 0.2f));
 
             shader.setMat4("model", fan);
@@ -574,7 +601,7 @@ int main()
         float time = glfwGetTime();
         float swing = 30.0f * sin(time);
 
-        for (int i = 0; i < buildings.size(); i++)
+        for (int i = 0; i < (int)buildings.size(); i++)
         {
             auto &b = buildings[i];
 
@@ -825,6 +852,7 @@ void processInput(GLFWwindow *window, Car &car)
 
     if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)
         fanSpeed -= 0.0005f;
+    fanSpeed = glm::clamp(fanSpeed, 0.0f, 0.1f);
 }
 
 unsigned int loadTexture(const char *path)
