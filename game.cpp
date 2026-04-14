@@ -33,6 +33,7 @@ struct Building
     glm::vec3 position;
     glm::vec3 scale;
     glm::vec3 color;
+    glm::vec3 lightColor;
     int type;
     float fanSpeed;
     float lightPhase;
@@ -58,43 +59,78 @@ const char *vertexShaderSource = "#version 330 core\n"
 
 const char *fragmentShaderSource = "#version 330 core\n"
                                    "out vec4 FragColor;\n"
-
                                    "in vec3 FragPos;\n"
                                    "in vec3 Normal;\n"
                                    "in vec2 TexCoords;\n"
+
                                    "uniform bool useTexture;\n"
                                    "uniform sampler2D texture1;\n"
-                                   "uniform vec3 lightPos;\n"
-                                   "uniform vec3 viewPos;\n"
                                    "uniform vec4 ourColour;\n"
+                                   "uniform vec3 viewPos;\n"
                                    "uniform float specularStrength;\n"
                                    "uniform float shininess;\n"
 
-                                   "void main()\n"
-                                   "{\n"
-                                   "float ambientStrength = 0.08;\n"
-                                   "vec3 baseColor;\n"
-                                   "if (useTexture)\n"
-                                   "baseColor = texture(texture1, TexCoords).rgb;\n"
-                                   "else\n"
-                                   "baseColor = ourColour.rgb;\n"
+                                   "struct DirLight {\n"
+                                   "    vec3 direction;\n"
+                                   "    vec3 ambient;\n"
+                                   "    vec3 diffuse;\n"
+                                   "    vec3 specular;\n"
+                                   "};\n"
 
-                                   "vec3 ambient = ambientStrength * baseColor;\n"
+                                   "struct PointLight {\n"
+                                   "    vec3 position;\n"
+                                   "    vec3 ambient;\n"
+                                   "    vec3 diffuse;\n"
+                                   "    vec3 specular;\n"
+                                   "    float constant;\n"
+                                   "    float linear;\n"
+                                   "    float quadratic;\n"
+                                   "};\n"
 
-                                   "vec3 norm = normalize(Normal);\n"
-                                   "vec3 lightDir = normalize(lightPos - FragPos);\n"
-                                   "float diff = max(dot(norm, lightDir), 0.0);\n"
-                                   "vec3 diffuse = diff * baseColor;\n"
+                                   "#define NR_POINT_LIGHTS 10\n"
+                                   "uniform DirLight dirLight;\n"
+                                   "uniform PointLight pointLights[NR_POINT_LIGHTS];\n"
+                                   "uniform int numPointLights;\n"
 
-                                   "vec3 viewDir = normalize(viewPos - FragPos);\n"
-                                   "vec3 reflectDir = reflect(-lightDir, norm);\n"
+                                   "vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, vec3 baseColor) {\n"
+                                   "    vec3 lightDir = normalize(-light.direction);\n"
+                                   "    float diff = max(dot(normal, lightDir), 0.0);\n"
+                                   "    diff = min(diff, 0.6);\n"
+                                   "    vec3 halfwayDir = normalize(lightDir + viewDir);\n"
+                                   "    float spec = pow(max(dot(normal, halfwayDir), 0.0), shininess);\n"
+                                   "    vec3 ambient = light.ambient * baseColor;\n"
+                                   "    vec3 diffuse = light.diffuse * diff * baseColor;\n"
+                                   "    vec3 specular = light.specular * spec * vec3(1.0);\n"
+                                   "    return (ambient + diffuse + (specular * specularStrength));\n"
+                                   "}\n"
 
-                                   "float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);\n"
+                                   "vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 baseColor) {\n"
+                                   "    vec3 lightDir = normalize(light.position - fragPos);\n"
+                                   "    float diff = max(dot(normal, lightDir), 0.0);\n"
+                                   "    vec3 reflectDir = reflect(-lightDir, normal);\n"
+                                   "    float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);\n"
+                                   "    float distance = length(light.position - fragPos);\n"
+                                   "    float attenuation = 1.0 / (light.constant + light.linear * distance + light.quadratic * (distance * distance));\n"
+                                   "    vec3 ambient = light.ambient * baseColor;\n"
+                                   "    vec3 diffuse = light.diffuse * diff * baseColor;\n"
+                                   "    vec3 specular = light.specular * spec * vec3(1.0);\n"
+                                   "    return (ambient + diffuse + (specular * specularStrength)) * attenuation;\n"
+                                   "}\n"
 
-                                   "vec3 specular = specularStrength * spec * vec3(1.0f);\n"
+                                   "void main() {\n"
+                                   "    vec3 baseColor;\n"
+                                   "    if (useTexture) baseColor = texture(texture1, TexCoords).rgb;\n"
+                                   "    else baseColor = ourColour.rgb;\n"
 
-                                   "vec3 result = ambient + diffuse + specular;\n"
-                                   "FragColor = vec4(result, 1.0);\n"
+                                   "    vec3 norm = normalize(Normal);\n"
+                                   "    vec3 viewDir = normalize(viewPos - FragPos);\n"
+
+                                   "    vec3 result = CalcDirLight(dirLight, norm, viewDir, baseColor);\n"
+
+                                   "    for(int i = 0; i < min(numPointLights, NR_POINT_LIGHTS); i++)\n"
+                                   "        result += CalcPointLight(pointLights[i], norm, FragPos, viewDir, baseColor);\n"
+
+                                   "    FragColor = vec4(result, 1.0);\n"
                                    "}\0";
 
 float camx = 0.0f, camy = 3.0f, camz = 10.0f;
@@ -103,6 +139,11 @@ float trackouterRadius = 7.0f;
 float trackRadius = (trackinnerRadius + trackouterRadius) / 2.0f;
 float fanAngle = 0.0f;
 float fanSpeed = 0.01f;
+vector<glm::vec3> lightColors = {
+    {1.0f, 0.8f, 0.6f}, // warm
+    {0.6f, 0.8f, 1.0f}, // cool
+    {1.0f, 1.0f, 0.7f}  // soft white
+};
 
 class Shader
 {
@@ -160,6 +201,10 @@ public:
         glUniform1f(getUniformLocation(name), value);
     }
     void setBool(const std::string &name, bool value) const
+    {
+        glUniform1i(getUniformLocation(name), value);
+    }
+    void setInt(const std::string &name, int value) const
     {
         glUniform1i(getUniformLocation(name), value);
     }
@@ -297,7 +342,7 @@ public:
         model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0, 1, 0));
 
         // body
-        shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f);
+        shader.setVec4("ourColour", 0.8f, 0.1f, 0.1f, 1.0f); // red
         glm::mat4 bodyBase = glm::scale(model, bodySize);
         shader.setMat4("model", bodyBase);
         cubeMesh.draw();
@@ -312,7 +357,7 @@ public:
         shader.setFloat("specularStrength", 0.1f);
         shader.setFloat("shininess", 8.0f);
         // wheels
-        shader.setVec4("ourColour", 1.0f, 0.05f, 0.05f, 1.0f);
+        shader.setVec4("ourColour", 0.05f, 0.05f, 0.05f, 1.0f);
         drawWheel(shader, wheelMesh, model, glm::vec3(1.1f, -0.2f, 1.2f));   // front left
         drawWheel(shader, wheelMesh, model, glm::vec3(-1.1f, -0.2f, 1.2f));  // front right
         drawWheel(shader, wheelMesh, model, glm::vec3(1.1f, -0.2f, -1.2f));  // rear left
@@ -462,8 +507,10 @@ int main()
             (rand() % 100) / 100.0f,
             (rand() % 100) / 100.0f);
 
+        b.lightColor = lightColors[floor(rand() % lightColors.size())];
+
         b.fanSpeed = 0.01f + (rand() % 100) / 10000.0f;
-        b.lightPhase = rand() % 100;
+        b.lightPhase = rand() % 360;
 
         buildings.push_back(b);
     }
@@ -474,7 +521,7 @@ int main()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        glClearColor(0.1f, 0.1f, 0.1f, 1.0f);
+        glClearColor(0.5f, 0.7f, 0.9f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         static float lastFrameTime = glfwGetTime();
@@ -484,7 +531,7 @@ int main()
 
         ImGui::Begin("Camera Director");
         ImGui::SliderFloat("Camera X (L/R)", &camx, -10.0f, 10.0f);
-        ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 10.0f);
+        ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 40.0f);
         ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -30.0f, 30.0f);
         ImGui::End();
         glm::mat4 view = glm::lookAt(
@@ -512,19 +559,97 @@ int main()
         shader.setMat4("model", identity);
         shader.setMat4("view", view);
         shader.setMat4("projection", projection);
-        shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f); // blue car
-        shader.setFloat("specularStrength", 1.5f);
-        shader.setFloat("shininess", 200.0f);
+        // shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f); // blue car
 
-        glm::vec3 lightPos = glm::vec3(2.0f, 4.0f, 2.0f);
+        shader.setVec3("dirLight.direction", -0.2f, -1.0f, -0.3f);
+        shader.setVec3("dirLight.ambient", 0.02f, 0.02f, 0.025f); // base ambient light for the whole scene
+        shader.setVec3("dirLight.diffuse", 0.2f, 0.2f, 0.25f);
+        shader.setVec3("dirLight.specular", 0.1f, 0.1f, 0.1f);
+
+        int numLights = 5;
+        int lightindex = 0;
+        for (auto &b : buildings)
+        {
+            glm::vec2 dir2D = glm::normalize(glm::vec2(b.position.x, b.position.z));
+            glm::vec3 outward = glm::vec3(dir2D.x, 0.0f, dir2D.y);
+            glm::vec3 inward = -outward;
+
+            glm::vec3 polePos = b.position + inward * (b.scale.x * 0.5f + 0.2f);
+            float poleHeight = b.scale.y + 1.0f;
+            polePos.y = poleHeight / 2.0f; // Center height
+
+            glm::mat4 pole = glm::mat4(1.0f);
+            pole = glm::translate(pole, polePos);
+            pole = glm::scale(pole, glm::vec3(0.08f, poleHeight, 0.08f));
+
+            shader.setMat4("model", pole);
+            shader.setVec4("ourColour", 0.2f, 0.2f, 0.2f, 1.0f);
+            shader.setFloat("specularStrength", 0.1f);
+            shader.setFloat("shininess", 8.0f);
+            cubeMesh.draw();
+
+            glm::vec3 poleTop = polePos + glm::vec3(0.0f, poleHeight / 2.0f - 0.1f, 0.0f);
+            float armLength = 1.0f;
+            glm::vec3 armPos = poleTop + inward * (armLength / 2.0f);
+
+            glm::mat4 arm = glm::mat4(1.0f);
+            arm = glm::translate(arm, armPos);
+            float yaw = atan2(inward.x, inward.z);
+            arm = glm::rotate(arm, yaw, glm::vec3(0, 1, 0));
+            arm = glm::scale(arm, glm::vec3(0.06f, 0.06f, armLength));
+
+            shader.setMat4("model", arm);
+            shader.setVec4("ourColour", 0.25f, 0.25f, 0.25f, 1.0f);
+            cubeMesh.draw();
+
+            glm::vec3 lightPos = poleTop + inward * armLength;
+
+            string base = "pointLights[" + to_string(lightindex) + "]";
+            shader.setVec3(base + ".position", lightPos);
+            shader.setVec3(base + ".ambient", 0.01f * b.lightColor);
+            shader.setVec3(base + ".diffuse", 0.5f * b.lightColor);
+            shader.setVec3(base + ".specular", 2.0f, 2.0f, 2.0f);
+            shader.setFloat(base + ".constant", 1.0f);
+            shader.setFloat(base + ".linear", 0.03f);
+            shader.setFloat(base + ".quadratic", 0.01f);
+            lightindex++;
+
+            glm::vec3 target = glm::vec3(dir2D.x * trackRadius, 0.0f, dir2D.y * trackRadius);
+            glm::vec3 baseDir = glm::normalize(target - lightPos);
+
+            float time = glfwGetTime();
+            float swing = 15.0f * sin(time * 0.7f + b.lightPhase);
+
+            glm::mat4 swingRot = glm::rotate(glm::mat4(1.0f), glm::radians(swing), glm::vec3(0, 1, 0));
+            glm::vec3 finalDir = glm::normalize(glm::vec3(swingRot * glm::vec4(baseDir, 0.0f)));
+
+            glm::vec3 up = glm::vec3(0, 1, 0);
+            glm::vec3 right = glm::normalize(glm::cross(up, finalDir));
+            glm::vec3 newUp = glm::cross(finalDir, right);
+
+            glm::mat4 rot = glm::mat4(1.0f);
+            rot[0] = glm::vec4(right, 0.0f);
+            rot[1] = glm::vec4(newUp, 0.0f);
+            rot[2] = glm::vec4(finalDir, 0.0f);
+
+            glm::mat4 model = glm::translate(glm::mat4(1.0f), lightPos) * rot;
+            model = glm::scale(model, glm::vec3(0.2f, 0.2f, 0.4f));
+
+            shader.setMat4("model", model);
+            shader.setVec4("ourColour", b.lightColor.r * 1.5f, b.lightColor.g * 1.5f, b.lightColor.b * 1.5f, 1.0f);
+            cubeMesh.draw();
+        }
+        shader.setInt("numPointLights", numLights);
+
         glm::vec3 cameraPos = glm::vec3(camx, camy, camz);
 
-        shader.setVec3("lightPos", lightPos);
+        shader.setFloat("specularStrength", 1.5f);
+        shader.setFloat("shininess", 128.0f);
         shader.setVec3("viewPos", cameraPos);
         shader.setBool("useTexture", false);
         car.draw(shader, cubeMesh, wheelMesh);
 
-        shader.setVec4("ourColour", 0.1f, 0.1f, 0.1f, 1.0f); // asphalt
+        shader.setVec4("ourColour", 0.2f, 0.2f, 0.22f, 1.0f); // asphalt
         shader.setFloat("specularStrength", 0.0f);
         shader.setFloat("shininess", 2.0f);
         glm::mat4 trackModel = glm::mat4(1.0f);
@@ -568,60 +693,24 @@ int main()
             glm::vec3 toRoad = glm::normalize(glm::vec3(0, 0, 0) - b.position);
             float angleToRoad = atan2(toRoad.x, toRoad.z);
 
-            float standLocalY = b.scale.y / 2.0f + 0.5f;
-            float standLocalZ = -b.scale.z / 2.0f;
-
             glm::mat4 stand = glm::mat4(1.0f);
             stand = glm::translate(stand, b.position);
             stand = glm::rotate(stand, angleToRoad, glm::vec3(0, 1, 0));
-
-            stand = glm::translate(stand, glm::vec3(0.0f, standLocalY, -standLocalZ));
-            stand = glm::scale(stand, glm::vec3(0.2f, 1.0f, 0.2f));
+            stand = glm::translate(stand, glm::vec3(0.0f, b.scale.y / 2.0f + 0.25f, 0.0f));
+            stand = glm::scale(stand, glm::vec3(0.6f, 0.5f, 0.6f));
 
             shader.setMat4("model", stand);
             shader.setVec4("ourColour", 0.3f, 0.3f, 0.3f, 1.0f);
             cubeMesh.draw();
 
-            // glm::vec3 top = b.position + glm::vec3(0.0f, b.scale.y, 0.3f);
-
             glm::mat4 fan = glm::mat4(1.0f);
             fan = glm::translate(fan, b.position);
-            fan = glm::rotate(fan, angleToRoad, glm::vec3(0, 1, 0));
-            fan = glm::translate(fan, glm::vec3(0.0f, standLocalY + 0.3f, -standLocalZ + 0.25f));
-
-            fan = glm::rotate(fan, fanAngle, glm::vec3(0, 0, 1));
-            fan = glm::scale(fan, glm::vec3(1.5f, 0.2f, 0.2f));
+            fan = glm::translate(fan, glm::vec3(0.0f, b.scale.y / 2.0f + 0.55f, 0.0f));
+            fan = glm::rotate(fan, fanAngle, glm::vec3(0, 1, 0));
+            fan = glm::scale(fan, glm::vec3(1.2f, 0.05f, 0.2f));
 
             shader.setMat4("model", fan);
             shader.setVec4("ourColour", 0.8f, 0.8f, 0.2f, 1.0f);
-
-            cubeMesh.draw();
-        }
-
-        float time = glfwGetTime();
-        float swing = 30.0f * sin(time);
-
-        for (int i = 0; i < (int)buildings.size(); i++)
-        {
-            auto &b = buildings[i];
-
-            glm::vec3 top = b.position + glm::vec3(0.0f, b.scale.y + 0.5f, 0.0f);
-
-            glm::mat4 light = glm::mat4(1.0f);
-            light = glm::translate(light, top);
-
-            light = glm::rotate(light, glm::radians(swing), glm::vec3(0, 1, 0));
-
-            light = glm::scale(light, glm::vec3(0.3f));
-
-            shader.setMat4("model", light);
-
-            float r = (i % 3 == 0);
-            float g = (i % 3 == 1);
-            float bcol = (i % 3 == 2);
-
-            shader.setVec4("ourColour", r, g, bcol, 1.0f);
-
             cubeMesh.draw();
         }
 
