@@ -139,6 +139,19 @@ float trackouterRadius = 7.0f;
 float trackRadius = (trackinnerRadius + trackouterRadius) / 2.0f;
 float fanAngle = 0.0f;
 float fanSpeed = 0.01f;
+
+float worldMinX = -15.0f;
+float worldMaxX = 15.0f;
+float worldMinZ = -15.0f;
+float worldMaxZ = 15.0f;
+float wallHeight = 3.0f;
+float wallThickness = 0.5f;
+
+float carHalfX = 1.0f;
+float carHalfZ = 2.0f;
+
+float epsilon = 0.3f;
+
 vector<glm::vec3> lightColors = {
     {1.0f, 0.8f, 0.6f}, // warm
     {0.6f, 0.8f, 1.0f}, // cool
@@ -369,17 +382,17 @@ public:
         speed *= 0.99f;
         position += direction * speed;
 
-        float dist = sqrt(position.x * position.x + position.z * position.z);
+        // float dist = sqrt(position.x * position.x + position.z * position.z);
 
-        float error = dist - trackRadius;
+        // float error = dist - trackRadius;
 
-        float correction = 0.1f;
+        // float correction = 0.1f;
 
-        if (dist > 0.0f)
-        {
-            position.x -= correction * error * (position.x / dist);
-            position.z -= correction * error * (position.z / dist);
-        }
+        // if (dist > 0.0f)
+        // {
+        //     position.x -= correction * error * (position.x / dist);
+        //     position.z -= correction * error * (position.z / dist);
+        // }
 
         position.y = 0.6f;
         rotationAngle = glm::degrees(atan2(-direction.x, -direction.z));
@@ -414,6 +427,10 @@ void generateTrack(float innerR, float outerR, int segments, vector<Vertex> &ver
 void processInput(GLFWwindow *window, Car &car);
 
 unsigned int loadTexture(const char *path);
+
+bool checkWallCollision(Car &car);
+
+bool checkBuildingCollision(Car &car, vector<Building> &buildings);
 
 int main()
 {
@@ -546,8 +563,26 @@ int main()
             0.1f,
             100.0f);
 
+        glm::vec3 prevPos = car.position;
+        glm::vec3 prevDir = car.direction;
+        float prevSpeed = car.speed;
+        float prevWheelRot = car.wheelRotation;
+        float prevRotAngle = car.rotationAngle;
+
         processInput(window, car);
         car.update();
+
+        bool collided = checkWallCollision(car) || checkBuildingCollision(car, buildings);
+
+        if (collided)
+        {
+            car.position = prevPos;
+            car.direction = prevDir;
+            car.wheelRotation = prevWheelRot;
+            car.rotationAngle = prevRotAngle;
+
+            car.speed = 0.0f;
+        }
         fanAngle += deltaTime * fanSpeed * 100.0f;
 
         shader.use();
@@ -567,6 +602,7 @@ int main()
         shader.setVec3("dirLight.specular", 0.1f, 0.1f, 0.1f);
 
         int numLights = 5;
+        shader.setInt("numPointLights", numLights);
         int lightindex = 0;
         for (auto &b : buildings)
         {
@@ -639,7 +675,6 @@ int main()
             shader.setVec4("ourColour", b.lightColor.r * 1.5f, b.lightColor.g * 1.5f, b.lightColor.b * 1.5f, 1.0f);
             cubeMesh.draw();
         }
-        shader.setInt("numPointLights", numLights);
 
         glm::vec3 cameraPos = glm::vec3(camx, camy, camz);
 
@@ -656,6 +691,38 @@ int main()
         shader.setMat4("model", trackModel);
 
         trackMesh.draw();
+
+        shader.setVec4("ourColour", 0.6f, 0.6f, 0.6f, 1.0f);
+        shader.setFloat("specularStrength", 0.2f);
+        shader.setFloat("shininess", 16.0f);
+
+        // left wall
+        glm::mat4 wall = glm::mat4(1.0f);
+        wall = glm::translate(wall, glm::vec3(worldMinX, wallHeight / 2, 0.0f));
+        wall = glm::scale(wall, glm::vec3(wallThickness, wallHeight, worldMaxZ - worldMinZ));
+        shader.setMat4("model", wall);
+        cubeMesh.draw();
+
+        // right wall
+        wall = glm::mat4(1.0f);
+        wall = glm::translate(wall, glm::vec3(worldMaxX, wallHeight / 2, 0.0f));
+        wall = glm::scale(wall, glm::vec3(wallThickness, wallHeight, worldMaxZ - worldMinZ));
+        shader.setMat4("model", wall);
+        cubeMesh.draw();
+
+        // front wall
+        wall = glm::mat4(1.0f);
+        wall = glm::translate(wall, glm::vec3(0.0f, wallHeight / 2, worldMaxZ));
+        wall = glm::scale(wall, glm::vec3(worldMaxX - worldMinX, wallHeight, wallThickness));
+        shader.setMat4("model", wall);
+        cubeMesh.draw();
+
+        // back wall
+        wall = glm::mat4(1.0f);
+        wall = glm::translate(wall, glm::vec3(0.0f, wallHeight / 2, worldMinZ));
+        wall = glm::scale(wall, glm::vec3(worldMaxX - worldMinX, wallHeight, wallThickness));
+        shader.setMat4("model", wall);
+        cubeMesh.draw();
 
         for (auto &b : buildings)
         {
@@ -782,6 +849,66 @@ void generateCuboid(float width, float height, float depth,
         20, 21, 22, 20, 22, 23  // Bottom
     };
 }
+
+bool checkWallCollision(Car &car)
+{
+    glm::vec3 forward = glm::normalize(car.direction);
+    glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0, 1, 0)));
+
+    float carHalfX = 1.0f;
+    float carHalfZ = 2.0f;
+
+    glm::vec3 corners[4] = {
+        car.position + forward * carHalfZ + right * carHalfX, // front right
+        car.position + forward * carHalfZ - right * carHalfX, // front left
+        car.position - forward * carHalfZ + right * carHalfX, // back right
+        car.position - forward * carHalfZ - right * carHalfX  // back left
+    };
+
+    float minX = worldMinX + (wallThickness / 2.0f);
+    float maxX = worldMaxX - (wallThickness / 2.0f);
+    float minZ = worldMinZ + (wallThickness / 2.0f);
+    float maxZ = worldMaxZ - (wallThickness / 2.0f);
+
+    for (int i = 0; i < 4; i++)
+    {
+        if (corners[i].x < minX || corners[i].x > maxX ||
+            corners[i].z < minZ || corners[i].z > maxZ)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool checkBuildingCollision(Car &car, vector<Building> &buildings)
+{
+    glm::vec3 forward = glm::normalize(car.direction);
+    glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0, 1, 0)));
+
+    float carHalfX = 1.2f;
+    float carHalfZ = 2.0f;
+
+    for (auto &b : buildings)
+    {
+        glm::vec3 rel = b.position - car.position;
+
+        float localX = glm::dot(rel, right);
+        float localZ = glm::dot(rel, forward);
+
+        float bx = b.scale.x / 2 + epsilon;
+        float bz = b.scale.z / 2 + epsilon;
+
+        if (abs(localX) < (carHalfX + bx) &&
+            abs(localZ) < (carHalfZ + bz))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void generateCylinder(float radius, float width, int sectors,
                       std::vector<Vertex> &vertices, std::vector<unsigned int> &indices)
 {
@@ -908,16 +1035,16 @@ void generateTrack(float innerR, float outerR, int segments,
 void processInput(GLFWwindow *window, Car &car)
 {
     if (glfwGetKey(window, GLFW_KEY_W) == GLFW_PRESS)
-        car.speed -= 0.0005f;
+        car.speed -= 0.001f;
 
     if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
-        car.speed += 0.0005f;
+        car.speed += 0.001f;
 
     if (abs(car.speed) < 0.0001f)
         car.speed = 0.0f;
 
     // clamp speed
-    car.speed = glm::clamp(car.speed, -0.05f, 0.05f);
+    car.speed = glm::clamp(car.speed, -1.0f, 1.0f);
 
     float turnSpeed = 0.02f;
 
@@ -941,7 +1068,14 @@ void processInput(GLFWwindow *window, Car &car)
 
     if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)
         fanSpeed -= 0.0005f;
-    fanSpeed = glm::clamp(fanSpeed, 0.0f, 0.1f);
+    fanSpeed = glm::clamp(fanSpeed, 0.0f, 0.5f);
+
+    if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS)
+    {
+        car.position = glm::vec3(trackRadius, 0.6f, 0.0f);
+        car.direction = glm::vec3(0.0f, 0.0f, 1.0f);
+        car.speed = 0.00f;
+    }
 }
 
 unsigned int loadTexture(const char *path)
