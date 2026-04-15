@@ -39,6 +39,15 @@ struct Building
     float lightPhase;
 };
 
+enum camera_mode
+{
+    SKY_CAM,
+    CAR_CAM,
+    GROUND_CAM,
+    LIGHT_CAM,
+    HELI_CAM,
+    CUSTOM_CAM
+};
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
                                  "layout (location = 1) in vec3 aNormal;\n"
@@ -151,6 +160,8 @@ float carHalfX = 1.0f;
 float carHalfZ = 2.0f;
 
 float epsilon = 0.3f;
+float camYaw = 0.0f;
+int cur_camera_mode = 5;
 
 vector<glm::vec3> lightColors = {
     {1.0f, 0.8f, 0.6f}, // warm
@@ -551,11 +562,91 @@ int main()
         ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 40.0f);
         ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -30.0f, 30.0f);
         ImGui::End();
-        glm::mat4 view = glm::lookAt(
-            glm::vec3(camx, camy, camz), // camera position
-            glm::vec3(0.0f, 0.0f, 0.0f), // look at
-            glm::vec3(0.0f, 1.0f, 0.0f)  // up vector
-        );
+        glm::mat4 view = glm::mat4(1.0f);
+        if (cur_camera_mode == CUSTOM_CAM)
+        {
+            view = glm::lookAt(
+                glm::vec3(camx, camy, camz), // camera position
+                glm::vec3(0.0f, 0.0f, 0.0f), // look at
+                glm::vec3(0.0f, 1.0f, 0.0f)  // up vector
+            );
+        }
+        else if (cur_camera_mode == SKY_CAM)
+        {
+            camx = 0.0f, camy = 40.0f, camz = 0.625f;
+            view = glm::lookAt(
+                glm::vec3(camx, camy, camz), // camera position
+                glm::vec3(0.0f, 0.0f, 0.0f), // look at
+                glm::vec3(0.0f, 1.0f, 0.0f)  // up vector
+            );
+        }
+        else if (cur_camera_mode == GROUND_CAM)
+        {
+            Building &b = buildings[0];
+
+            glm::vec3 toRoad = glm::normalize(glm::vec3(0.0f, 0.0f, 0.0f) - b.position);
+
+            glm::vec3 camPos = b.position + (toRoad * 3.0f);
+            camPos.y = (b.scale.y / 2.0f) + 1.0f;
+
+            glm::vec3 baseDir = glm::normalize(glm::vec3(0.0f, 0.0f, 0.0f) - camPos);
+
+            camYaw = glm::clamp(camYaw, -30.0f, 30.0f);
+
+            glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(camYaw), glm::vec3(0.0f, 1.0f, 0.0f));
+            glm::vec3 finalDir = glm::vec3(rot * glm::vec4(baseDir, 0.0f));
+
+            view = glm::lookAt(
+                camPos,
+                camPos + finalDir,
+                glm::vec3(0.0f, 1.0f, 0.0f));
+            camx = camPos.x;
+            camy = camPos.y;
+            camz = camPos.z;
+        }
+        else if (cur_camera_mode == LIGHT_CAM)
+        {
+            Building &b = buildings[0];
+            glm::vec2 dir2D = glm::normalize(glm::vec2(b.position.x, b.position.z));
+            glm::vec3 outward = glm::vec3(dir2D.x, 0.0f, dir2D.y);
+            glm::vec3 inward = -outward;
+            glm::vec3 polePos = b.position + inward * (b.scale.x * 0.5f + 0.2f);
+            float poleHeight = b.scale.y + 1.0f;
+            glm::vec3 poleTop = polePos + glm::vec3(0.0f, poleHeight / 2.0f - 0.1f, 0.0f);
+            float armLength = 1.0f;
+            glm::vec3 lightPos = poleTop + inward * armLength;
+            camx = lightPos.x, camy = lightPos.y, camz = lightPos.z;
+            glm::vec3 camPos = glm::vec3(camx, camy, camz);
+
+            glm::vec3 target = glm::vec3(dir2D.x * trackRadius, 0.0f, dir2D.y * trackRadius);
+            glm::vec3 baseDir = glm::normalize(target - lightPos);
+            float time = glfwGetTime();
+            float swing = 15.0f * sin(time * 0.7f + b.lightPhase);
+            glm::mat4 swingRot = glm::rotate(glm::mat4(1.0f), glm::radians(swing), glm::vec3(0, 1, 0));
+            glm::vec3 finalDir = glm::normalize(glm::vec3(swingRot * glm::vec4(baseDir, 0.0f)));
+            view = glm::lookAt(
+                camPos,
+                camPos + finalDir,
+                glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+        else if(cur_camera_mode==HELI_CAM)
+        {
+            // glm::vec3 localz=glm::normalize(glm::cross(car.direction, glm::vec3(0.0f, 1.0f, 0.0f)));
+            glm::vec3 camPos = car.position+glm::vec3(0.0, 5.0f,0.0f)+ 7.0f*(car.direction);
+            camx=camPos.x, camy=camPos.y, camz=camPos.z;
+            view = glm::lookAt(
+                camPos,
+                car.position,
+                glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+        else if(cur_camera_mode==CAR_CAM)
+        {
+            camx=car.position.x, camy=car.position.y+2.0f, camz=car.position.z;
+            view = glm::lookAt(
+                glm::vec3(camx,camy,camz),
+                car.position-5.0f*car.direction,
+                glm::vec3(0.0f, 1.0f, 0.0f));
+        }
 
         glm::mat4 projection = glm::perspective(
             glm::radians(45.0f),
@@ -1076,6 +1167,24 @@ void processInput(GLFWwindow *window, Car &car)
         car.direction = glm::vec3(0.0f, 0.0f, 1.0f);
         car.speed = 0.00f;
     }
+    if (cur_camera_mode == GROUND_CAM && glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)
+        camYaw += 1.0f;
+
+    if (cur_camera_mode == GROUND_CAM && glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS)
+        camYaw -= 1.0f;
+
+    if (glfwGetKey(window, GLFW_KEY_0) == GLFW_PRESS)
+        cur_camera_mode = 0;
+    if (glfwGetKey(window, GLFW_KEY_1) == GLFW_PRESS)
+        cur_camera_mode = 1;
+    if (glfwGetKey(window, GLFW_KEY_2) == GLFW_PRESS)
+        cur_camera_mode = 2;
+    if (glfwGetKey(window, GLFW_KEY_3) == GLFW_PRESS)
+        cur_camera_mode = 3;
+    if (glfwGetKey(window, GLFW_KEY_4) == GLFW_PRESS)
+        cur_camera_mode = 4;
+    if (glfwGetKey(window, GLFW_KEY_5) == GLFW_PRESS)
+        cur_camera_mode = 5;
 }
 
 unsigned int loadTexture(const char *path)
