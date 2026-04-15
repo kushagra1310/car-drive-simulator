@@ -219,6 +219,8 @@ float epsilon = 0.3f;
 float camYaw = 0.0f;
 int cur_camera_mode = 5;
 bool gameOver = false;
+bool isNightMode = false;
+bool headlightsOn = false;
 
 vector<glm::vec3> lightColors = {
     {1.0f, 0.8f, 0.6f}, // warm
@@ -417,49 +419,56 @@ public:
 
     void draw(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh)
     {
-        glm::vec3 trueForward = glm::normalize(-direction); 
+        glm::vec3 trueForward = glm::normalize(-direction);
         glm::vec3 trueRight = glm::normalize(glm::cross(trueForward, glm::vec3(0, 1, 0)));
         glm::vec3 up = glm::vec3(0, 1, 0);
 
         glm::vec3 leftHoloPos = position + trueForward * 1.95f + trueRight * 0.7f + up * 0.1f;
         glm::vec3 rightHoloPos = position + trueForward * 1.95f - trueRight * 0.7f + up * 0.1f;
         glm::vec3 headlightColor = glm::vec3(1.0f, 1.0f, 0.9f);
-
         shader.setVec3("spotLights[0].position", leftHoloPos);
-        shader.setVec3("spotLights[0].direction", trueForward); 
-        shader.setVec3("spotLights[0].ambient", 0.0f, 0.0f, 0.0f);
-        shader.setVec3("spotLights[0].diffuse", headlightColor * 2.0f); 
+        shader.setVec3("spotLights[0].direction", trueForward);
+        shader.setVec3("spotLights[1].position", rightHoloPos);
+        shader.setVec3("spotLights[1].direction", trueForward);
         shader.setVec3("spotLights[0].specular", 1.0f, 1.0f, 1.0f);
         shader.setFloat("spotLights[0].constant", 1.0f);
-        shader.setFloat("spotLights[0].linear", 0.045f);    
+        shader.setFloat("spotLights[0].linear", 0.045f);
         shader.setFloat("spotLights[0].quadratic", 0.0075f);
-        shader.setFloat("spotLights[0].cutOff", glm::cos(glm::radians(15.0f)));      
-        shader.setFloat("spotLights[0].outerCutOff", glm::cos(glm::radians(25.0f))); 
-
-        shader.setVec3("spotLights[1].position", rightHoloPos);
-        shader.setVec3("spotLights[1].direction", trueForward); 
-        shader.setVec3("spotLights[1].ambient", 0.0f, 0.0f, 0.0f);
-        shader.setVec3("spotLights[1].diffuse", headlightColor * 2.0f);
-        shader.setVec3("spotLights[1].specular", 1.0f, 1.0f, 1.0f);
+        shader.setFloat("spotLights[0].cutOff", glm::cos(glm::radians(15.0f)));
+        shader.setFloat("spotLights[0].outerCutOff", glm::cos(glm::radians(25.0f)));
         shader.setFloat("spotLights[1].constant", 1.0f);
         shader.setFloat("spotLights[1].linear", 0.045f);
         shader.setFloat("spotLights[1].quadratic", 0.0075f);
         shader.setFloat("spotLights[1].cutOff", glm::cos(glm::radians(15.0f)));
         shader.setFloat("spotLights[1].outerCutOff", glm::cos(glm::radians(25.0f)));
+        shader.setVec3("spotLights[1].specular", 1.0f, 1.0f, 1.0f);
+        if (headlightsOn)
+        {
+            shader.setVec3("spotLights[0].ambient", 0.0f, 0.0f, 0.0f);
+            shader.setVec3("spotLights[0].diffuse", headlightColor * 2.0f);
+            shader.setVec3("spotLights[1].ambient", 0.0f, 0.0f, 0.0f);
+            shader.setVec3("spotLights[1].diffuse", headlightColor * 2.0f);
+        }
+        else
+        {
+            shader.setVec3("spotLights[0].diffuse", 0.0f, 0.0f, 0.0f);
+            shader.setVec3("spotLights[0].ambient", 0.0f, 0.0f, 0.0f);
+            shader.setVec3("spotLights[1].diffuse", 0.0f, 0.0f, 0.0f);
+            shader.setVec3("spotLights[1].ambient", 0.0f, 0.0f, 0.0f);
+        }
 
-       
         glm::mat4 model = glm::mat4(1.0f);
         model = glm::translate(model, position);
         model = glm::rotate(model, glm::radians(rotationAngle), glm::vec3(0, 1, 0));
 
-        shader.setVec4("ourColour", 0.6f, 0.05f, 0.05f, 1.0f); 
+        shader.setVec4("ourColour", 0.6f, 0.05f, 0.05f, 1.0f);
         shader.setFloat("specularStrength", 1.5f);
         shader.setFloat("shininess", 64.0f);
         glm::mat4 bodyBase = glm::scale(model, glm::vec3(2.0f, 0.5f, 4.0f));
         shader.setMat4("model", bodyBase);
         cubeMesh.draw();
 
-        shader.setVec4("ourColour", 0.05f, 0.05f, 0.05f, 1.0f); 
+        shader.setVec4("ourColour", 0.05f, 0.05f, 0.05f, 1.0f);
         shader.setFloat("specularStrength", 2.0f);
         shader.setFloat("shininess", 128.0f);
         glm::mat4 cabin = glm::translate(model, glm::vec3(0.0f, 0.5f, -0.2f));
@@ -469,7 +478,7 @@ public:
 
         shader.setVec4("ourColour", 1.0f, 1.0f, 0.8f, 1.0f);
         shader.setFloat("specularStrength", 2.0f);
-        
+
         glm::mat4 hlLeft = glm::translate(model, glm::vec3(0.7f, 0.1f, 1.95f));
         hlLeft = glm::scale(hlLeft, glm::vec3(0.4f, 0.15f, 0.11f));
         shader.setMat4("model", hlLeft);
@@ -491,7 +500,7 @@ public:
         shader.setMat4("model", tlRight);
         cubeMesh.draw();
 
-        shader.setVec4("ourColour", 0.1f, 0.1f, 0.1f, 1.0f); 
+        shader.setVec4("ourColour", 0.1f, 0.1f, 0.1f, 1.0f);
         glm::mat4 strut1 = glm::translate(model, glm::vec3(0.6f, 0.4f, -1.7f));
         strut1 = glm::scale(strut1, glm::vec3(0.05f, 0.3f, 0.1f));
         shader.setMat4("model", strut1);
@@ -502,16 +511,16 @@ public:
         shader.setMat4("model", strut2);
         cubeMesh.draw();
 
-        shader.setVec4("ourColour", 0.6f, 0.05f, 0.05f, 1.0f); 
+        shader.setVec4("ourColour", 0.6f, 0.05f, 0.05f, 1.0f);
         glm::mat4 wing = glm::translate(model, glm::vec3(0.0f, 0.55f, -1.8f));
         wing = glm::scale(wing, glm::vec3(1.8f, 0.05f, 0.3f));
         shader.setMat4("model", wing);
         cubeMesh.draw();
 
-        drawWheel(shader, wheelMesh, model, glm::vec3(0.85f, -0.2f, 1.2f));   
-        drawWheel(shader, wheelMesh, model, glm::vec3(-0.85f, -0.2f, 1.2f));  
-        drawWheel(shader, wheelMesh, model, glm::vec3(0.85f, -0.2f, -1.2f));  
-        drawWheel(shader, wheelMesh, model, glm::vec3(-0.85f, -0.2f, -1.2f)); 
+        drawWheel(shader, wheelMesh, model, glm::vec3(0.85f, -0.2f, 1.2f));
+        drawWheel(shader, wheelMesh, model, glm::vec3(-0.85f, -0.2f, 1.2f));
+        drawWheel(shader, wheelMesh, model, glm::vec3(0.85f, -0.2f, -1.2f));
+        drawWheel(shader, wheelMesh, model, glm::vec3(-0.85f, -0.2f, -1.2f));
     }
 
     void update()
@@ -707,7 +716,10 @@ int main()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        glClearColor(0.01f, 0.01f, 0.02f, 1.0f);
+        if (isNightMode)
+            glClearColor(0.02f, 0.02f, 0.08f, 1.0f);
+        else
+            glClearColor(0.5f, 0.7f, 0.9f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         shader.use();
@@ -854,9 +866,18 @@ int main()
         // shader.setVec4("ourColour", 0.2f, 0.6f, 1.0f, 1.0f); // blue car
 
         shader.setVec3("dirLight.direction", -0.2f, -1.0f, -0.3f);
-        shader.setVec3("dirLight.ambient", 0.02f, 0.02f, 0.025f); // base ambient light for the whole scene
-        shader.setVec3("dirLight.diffuse", 0.2f, 0.2f, 0.25f);
-        shader.setVec3("dirLight.specular", 0.1f, 0.1f, 0.1f);
+        if (isNightMode)
+        {
+            shader.setVec3("dirLight.ambient", 0.01f, 0.01f, 0.02f);
+            shader.setVec3("dirLight.diffuse", 0.05f, 0.05f, 0.1f);
+            shader.setVec3("dirLight.specular", 0.05f, 0.05f, 0.1f);
+        }
+        else
+        {
+            shader.setVec3("dirLight.ambient", 0.3f, 0.3f, 0.30f);
+            shader.setVec3("dirLight.diffuse", 0.8f, 0.8f, 0.7f);
+            shader.setVec3("dirLight.specular", 0.2f, 0.2f, 0.2f);
+        }
 
         int numLights = 5;
         shader.setInt("numPointLights", numLights);
@@ -896,12 +917,12 @@ int main()
             cubeMesh.draw();
 
             glm::vec3 lightPos = poleTop + inward * armLength;
-
+            float streetlightIntensity = isNightMode ? 1.0f : 0.0f;
             string base = "pointLights[" + to_string(lightindex) + "]";
             shader.setVec3(base + ".position", lightPos);
-            shader.setVec3(base + ".ambient", 0.01f * b.lightColor);
-            shader.setVec3(base + ".diffuse", 0.5f * b.lightColor);
-            shader.setVec3(base + ".specular", 2.0f, 2.0f, 2.0f);
+            shader.setVec3(base + ".ambient", 0.01f * b.lightColor * streetlightIntensity);
+            shader.setVec3(base + ".diffuse", 0.5f * b.lightColor * streetlightIntensity);
+            shader.setVec3(base + ".specular", 2.0f*glm::vec3(1.0f * streetlightIntensity));
             shader.setFloat(base + ".constant", 1.0f);
             shader.setFloat(base + ".linear", 0.03f);
             shader.setFloat(base + ".quadratic", 0.01f);
@@ -1337,6 +1358,21 @@ void processInput(GLFWwindow *window, Car &car)
         if (glfwGetKey(window, GLFW_KEY_DOWN) == GLFW_PRESS)
             fanSpeed -= 0.0005f;
         fanSpeed = glm::clamp(fanSpeed, 0.0f, 0.5f);
+
+        static bool hLast = false;
+        static bool nLast = false;
+
+        bool hNow = glfwGetKey(window, GLFW_KEY_H) == GLFW_PRESS;
+        bool nNow = glfwGetKey(window, GLFW_KEY_N) == GLFW_PRESS;
+
+        if (hNow && !hLast)
+            headlightsOn = !headlightsOn;
+
+        if (nNow && !nLast)
+            isNightMode = !isNightMode;
+
+        hLast = hNow;
+        nLast = nNow;
     }
 
     if (glfwGetKey(window, GLFW_KEY_SPACE) == GLFW_PRESS)

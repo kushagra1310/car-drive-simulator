@@ -11,7 +11,7 @@ A sleek, 3D driving simulation built from scratch using C++ and OpenGL. Drive a 
 * **Procedural Texturing:** The dashed center lines and solid edge lines on the road are generated entirely via math in the fragment shader using UV coordinates—no image textures required!
 * **Collision & Physics:** Features Axis-Aligned Bounding Box (AABB) collision detection. Hitting a wall or a building triggers a "CRASHED!" game-over state.
 * **Director Cameras:** 6 unique camera angles, including follow-cams, spectator views, and an ImGui-powered custom free-cam.
-
+* **Day/Night Mode:** Both Day and Night Modes are supported with appropriate lighting and surroundings.
 ---
 
 ## Control Guide
@@ -23,6 +23,7 @@ A sleek, 3D driving simulation built from scratch using C++ and OpenGL. Drive a 
 | **S** | Reverse / Brake |
 | **A** | Steer Left |
 | **D** | Steer Right |
+| **H** | Headlights Toggle |
 | **SPACE** | **Reset Car** (Use this to restart the game if you crash into a wall) |
 
 ### **Environment Controls**
@@ -32,6 +33,7 @@ A sleek, 3D driving simulation built from scratch using C++ and OpenGL. Drive a 
 | **DOWN Arrow** | Decrease building fan rotation speed |
 | **LEFT Arrow** | Pan Camera Left (Only works in **Ground Cam** mode) |
 | **RIGHT Arrow**| Pan Camera Right (Only works in **Ground Cam** mode) |
+| **N** | Day/Night toggle |
 
 ---
 
