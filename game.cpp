@@ -74,6 +74,7 @@ const char *fragmentShaderSource = "#version 330 core\n"
 
                                    "uniform bool useTexture;\n"
                                    "uniform sampler2D texture1;\n"
+                                   "uniform bool isRoad;\n"
                                    "uniform vec4 ourColour;\n"
                                    "uniform vec3 viewPos;\n"
                                    "uniform float specularStrength;\n"
@@ -130,7 +131,20 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "    vec3 baseColor;\n"
                                    "    if (useTexture) baseColor = texture(texture1, TexCoords).rgb;\n"
                                    "    else baseColor = ourColour.rgb;\n"
+                                   "    if (isRoad) {\n"
 
+                                   "        float centerDist = abs(TexCoords.x - 0.5);\n"
+                                   "        bool isDash = fract(TexCoords.y * 10.0) > 0.5;\n"
+                                   "        \n"
+
+                                   "        if (centerDist < 0.015 && isDash) {\n"
+                                   "            baseColor = vec3(0.9, 0.9, 0.9);\n"
+                                   "        }\n"
+
+                                   "        if (TexCoords.x < 0.02 || TexCoords.x > 0.98) {\n"
+                                   "            baseColor = vec3(0.9, 0.9, 0.9);\n"
+                                   "        }\n"
+                                   "    }\n"
                                    "    vec3 norm = normalize(Normal);\n"
                                    "    vec3 viewDir = normalize(viewPos - FragPos);\n"
 
@@ -549,7 +563,7 @@ int main()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        glClearColor(0.5f, 0.7f, 0.9f, 1.0f);
+        glClearColor(0.05f, 0.08f, 0.15f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         static float lastFrameTime = glfwGetTime();
@@ -629,22 +643,22 @@ int main()
                 camPos + finalDir,
                 glm::vec3(0.0f, 1.0f, 0.0f));
         }
-        else if(cur_camera_mode==HELI_CAM)
+        else if (cur_camera_mode == HELI_CAM)
         {
             // glm::vec3 localz=glm::normalize(glm::cross(car.direction, glm::vec3(0.0f, 1.0f, 0.0f)));
-            glm::vec3 camPos = car.position+glm::vec3(0.0, 5.0f,0.0f)+ 7.0f*(car.direction);
-            camx=camPos.x, camy=camPos.y, camz=camPos.z;
+            glm::vec3 camPos = car.position + glm::vec3(0.0, 5.0f, 0.0f) + 7.0f * (car.direction);
+            camx = camPos.x, camy = camPos.y, camz = camPos.z;
             view = glm::lookAt(
                 camPos,
                 car.position,
                 glm::vec3(0.0f, 1.0f, 0.0f));
         }
-        else if(cur_camera_mode==CAR_CAM)
+        else if (cur_camera_mode == CAR_CAM)
         {
-            camx=car.position.x, camy=car.position.y+2.0f, camz=car.position.z;
+            camx = car.position.x, camy = car.position.y + 2.0f, camz = car.position.z;
             view = glm::lookAt(
-                glm::vec3(camx,camy,camz),
-                car.position-5.0f*car.direction,
+                glm::vec3(camx, camy, camz),
+                car.position - 5.0f * car.direction,
                 glm::vec3(0.0f, 1.0f, 0.0f));
         }
 
@@ -775,14 +789,14 @@ int main()
         shader.setBool("useTexture", false);
         car.draw(shader, cubeMesh, wheelMesh);
 
-        shader.setVec4("ourColour", 0.2f, 0.2f, 0.22f, 1.0f); // asphalt
-        shader.setFloat("specularStrength", 0.0f);
-        shader.setFloat("shininess", 2.0f);
+        shader.setVec4("ourColour", 0.1f, 0.1f, 0.12f, 1.0f);
+        shader.setFloat("specularStrength", 0.2f);
+        shader.setFloat("shininess", 4.0f);
         glm::mat4 trackModel = glm::mat4(1.0f);
         shader.setMat4("model", trackModel);
-
+        shader.setBool("isRoad", true);
         trackMesh.draw();
-
+        shader.setBool("isRoad", false);
         shader.setVec4("ourColour", 0.6f, 0.6f, 0.6f, 1.0f);
         shader.setFloat("specularStrength", 0.2f);
         shader.setFloat("shininess", 16.0f);
