@@ -215,7 +215,7 @@ float wallThickness = 0.5f;
 float carHalfX = 1.0f;
 float carHalfZ = 2.0f;
 
-float epsilon = 0.3f;
+float epsilon = 0.01f;
 float camYaw = 0.0f;
 int cur_camera_mode = 5;
 bool gameOver = false;
@@ -598,6 +598,10 @@ bool checkWallCollision(Car &car);
 
 bool checkBuildingCollision(Car &car, vector<Building> &buildings);
 
+bool checkTreeCollision(Car &car);
+
+void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position);
+
 int main()
 {
     srand(time(0));
@@ -840,7 +844,7 @@ int main()
         processInput(window, car);
         car.update();
 
-        bool collided = checkWallCollision(car) || checkBuildingCollision(car, buildings);
+        bool collided = checkWallCollision(car) || checkBuildingCollision(car, buildings) || checkTreeCollision(car);
 
         if (collided)
         {
@@ -922,7 +926,7 @@ int main()
             shader.setVec3(base + ".position", lightPos);
             shader.setVec3(base + ".ambient", 0.01f * b.lightColor * streetlightIntensity);
             shader.setVec3(base + ".diffuse", 0.5f * b.lightColor * streetlightIntensity);
-            shader.setVec3(base + ".specular", 2.0f*glm::vec3(1.0f * streetlightIntensity));
+            shader.setVec3(base + ".specular", 2.0f * glm::vec3(1.0f * streetlightIntensity));
             shader.setFloat(base + ".constant", 1.0f);
             shader.setFloat(base + ".linear", 0.03f);
             shader.setFloat(base + ".quadratic", 0.01f);
@@ -1067,6 +1071,9 @@ int main()
             shader.setVec4("ourColour", 0.8f, 0.8f, 0.2f, 1.0f);
             cubeMesh.draw();
         }
+        shader.setBool("useTexture", false);
+
+        drawTree(shader, cubeMesh, wheelMesh, glm::vec3(0.0f, 0.0f, 0.0f));
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -1169,31 +1176,122 @@ bool checkWallCollision(Car &car)
     return false;
 }
 
+bool checkTreeCollision(Car &car)
+{
+    glm::vec3 cForward = glm::normalize(car.direction);
+    glm::vec3 cRight = glm::normalize(glm::cross(cForward, glm::vec3(0, 1, 0)));
+
+    float carHalfX = 1.0f;
+    float carHalfZ = 2.0f;
+
+    float treeHalfX = 0.75f; 
+    float treeHalfZ = 0.75f;
+
+    glm::vec3 treePos = glm::vec3(0.0f, 0.0f, 0.0f);
+    glm::vec3 treeRight = glm::vec3(1.0f, 0.0f, 0.0f); 
+    glm::vec3 treeForward = glm::vec3(0.0f, 0.0f, 1.0f);
+
+    glm::vec3 d = car.position - treePos;
+    d.y = 0.0f;
+
+    glm::vec3 axes[4] = {cRight, cForward, treeRight, treeForward};
+
+    for (int i = 0; i < 4; i++)
+    {
+        glm::vec3 &ax = axes[i];
+
+        float carProj = carHalfX * abs(glm::dot(cRight, ax)) + carHalfZ * abs(glm::dot(cForward, ax));
+
+        float treeProj = treeHalfX * abs(glm::dot(treeRight, ax)) + treeHalfZ * abs(glm::dot(treeForward, ax));
+
+        float dist = abs(glm::dot(d, ax));
+
+        if (dist > carProj + treeProj + epsilon)
+            return false;
+    }
+
+    return true;
+}
+
 bool checkBuildingCollision(Car &car, vector<Building> &buildings)
 {
-    glm::vec3 forward = glm::normalize(car.direction);
-    glm::vec3 right = glm::normalize(glm::cross(forward, glm::vec3(0, 1, 0)));
+    glm::vec3 cForward = glm::normalize(car.direction);
+    glm::vec3 cRight = glm::normalize(glm::cross(cForward, glm::vec3(0, 1, 0)));
 
     float carHalfX = 1.0f;
     float carHalfZ = 2.0f;
 
     for (auto &b : buildings)
     {
-        glm::vec3 rel = b.position - car.position;
+        glm::vec3 bForward = glm::normalize(glm::vec3(0.0f, 0.0f, 0.0f) - b.position);
+        glm::vec3 bRight = glm::normalize(glm::cross(bForward, glm::vec3(0, 1, 0)));
 
-        float localX = glm::dot(rel, right);
-        float localZ = glm::dot(rel, forward);
+        float bHalfX = b.scale.x / 2.0f;
+        float bHalfZ = b.scale.z / 2.0f;
 
-        float bx = b.scale.x / 2 + epsilon;
-        float bz = b.scale.z / 2 + epsilon;
+        glm::vec3 d = car.position - b.position;
+        d.y = 0.0f;
 
-        if (abs(localX) < (carHalfX + bx) &&
-            abs(localZ) < (carHalfZ + bz))
+        glm::vec3 axes[4] = {cRight, cForward, bRight, bForward};
+
+        bool separated = false;
+        for (int i = 0; i < 4; i++)
         {
-            return true;
+            glm::vec3 &ax = axes[i];
+
+            float carProj = carHalfX * abs(glm::dot(cRight, ax)) + carHalfZ * abs(glm::dot(cForward, ax));
+
+            float bldProj = bHalfX * abs(glm::dot(bRight, ax)) + bHalfZ * abs(glm::dot(bForward, ax));
+
+            float dist = abs(glm::dot(d, ax));
+
+            if (dist > carProj + bldProj + epsilon)
+            {
+                separated = true;
+                break;
+            }
         }
+
+        if (!separated)
+            return true;
     }
+
     return false;
+}
+void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position)
+{
+    shader.setVec4("ourColour", 0.15f, 0.1f, 0.05f, 1.0f);
+    shader.setFloat("specularStrength", 0.0f);
+    shader.setFloat("shininess", 2.0f);
+
+    glm::mat4 trunk = glm::mat4(1.0f);
+    trunk = glm::translate(trunk, position + glm::vec3(0.0f, 2.0f, 0.0f));
+    trunk = glm::rotate(trunk, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    trunk = glm::scale(trunk, glm::vec3(1.5f, 1.5f, 14.0f));
+    shader.setMat4("model", trunk);
+    wheelMesh.draw();
+
+    shader.setVec4("ourColour", 0.02f, 0.15f, 0.04f, 1.0f);
+    shader.setFloat("specularStrength", 0.1f);
+
+    glm::mat4 canopy1 = glm::mat4(1.0f);
+    canopy1 = glm::translate(canopy1, position + glm::vec3(0.0f, 3.5f, 0.0f));
+    canopy1 = glm::scale(canopy1, glm::vec3(4.0f, 2.0f, 4.0f));
+    shader.setMat4("model", canopy1);
+    cubeMesh.draw();
+
+    glm::mat4 canopy2 = glm::mat4(1.0f);
+    canopy2 = glm::translate(canopy2, position + glm::vec3(0.0f, 5.0f, 0.0f));
+    canopy2 = glm::rotate(canopy2, glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    canopy2 = glm::scale(canopy2, glm::vec3(3.0f, 2.0f, 3.0f));
+    shader.setMat4("model", canopy2);
+    cubeMesh.draw();
+
+    glm::mat4 canopy3 = glm::mat4(1.0f);
+    canopy3 = glm::translate(canopy3, position + glm::vec3(0.0f, 6.5f, 0.0f));
+    canopy3 = glm::scale(canopy3, glm::vec3(1.8f, 1.8f, 1.8f));
+    shader.setMat4("model", canopy3);
+    cubeMesh.draw();
 }
 
 void generateCylinder(float radius, float width, int sectors,
