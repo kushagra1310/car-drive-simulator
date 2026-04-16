@@ -222,6 +222,9 @@ bool gameOver = false;
 bool isNightMode = false;
 bool headlightsOn = false;
 
+int buildingcamchosen = 0;
+const int numBuildings = 5;
+
 vector<glm::vec3> lightColors = {
     {1.0f, 0.8f, 0.6f}, // warm
     {0.6f, 0.8f, 1.0f}, // cool
@@ -680,7 +683,6 @@ int main()
 
     vector<Building> buildings;
 
-    int numBuildings = 5;
     float radius = trackouterRadius + 3.0f;
 
     for (int i = 0; i < numBuildings; i++)
@@ -763,7 +765,7 @@ int main()
         }
         else if (cur_camera_mode == GROUND_CAM)
         {
-            Building &b = buildings[0];
+            Building &b = buildings[buildingcamchosen];
 
             glm::vec3 toRoad = glm::normalize(glm::vec3(0.0f, 0.0f, 0.0f) - b.position);
 
@@ -787,7 +789,7 @@ int main()
         }
         else if (cur_camera_mode == LIGHT_CAM)
         {
-            Building &b = buildings[0];
+            Building &b = buildings[buildingcamchosen];
             glm::vec2 dir2D = glm::normalize(glm::vec2(b.position.x, b.position.z));
             glm::vec3 outward = glm::vec3(dir2D.x, 0.0f, dir2D.y);
             glm::vec3 inward = -outward;
@@ -1184,11 +1186,11 @@ bool checkTreeCollision(Car &car)
     float carHalfX = 1.0f;
     float carHalfZ = 2.0f;
 
-    float treeHalfX = 0.75f; 
+    float treeHalfX = 0.75f;
     float treeHalfZ = 0.75f;
 
     glm::vec3 treePos = glm::vec3(0.0f, 0.0f, 0.0f);
-    glm::vec3 treeRight = glm::vec3(1.0f, 0.0f, 0.0f); 
+    glm::vec3 treeRight = glm::vec3(1.0f, 0.0f, 0.0f);
     glm::vec3 treeForward = glm::vec3(0.0f, 0.0f, 1.0f);
 
     glm::vec3 d = car.position - treePos;
@@ -1271,7 +1273,7 @@ void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 positio
     shader.setMat4("model", trunk);
     wheelMesh.draw();
 
-    shader.setVec4("ourColour", 0.02f, 0.15f, 0.04f, 1.0f);
+    shader.setVec4("ourColour", 0.02f, 0.3f, 0.04f, 1.0f);
     shader.setFloat("specularStrength", 0.1f);
 
     glm::mat4 canopy1 = glm::mat4(1.0f);
@@ -1283,7 +1285,7 @@ void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 positio
     glm::mat4 canopy2 = glm::mat4(1.0f);
     canopy2 = glm::translate(canopy2, position + glm::vec3(0.0f, 5.0f, 0.0f));
     canopy2 = glm::rotate(canopy2, glm::radians(45.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-    canopy2 = glm::scale(canopy2, glm::vec3(3.0f, 2.0f, 3.0f));
+    canopy2 = glm::scale(canopy2, glm::vec3(2.8f, 2.0f, 2.8f));
     shader.setMat4("model", canopy2);
     cubeMesh.draw();
 
@@ -1498,6 +1500,18 @@ void processInput(GLFWwindow *window, Car &car)
         cur_camera_mode = 4;
     if (glfwGetKey(window, GLFW_KEY_5) == GLFW_PRESS)
         cur_camera_mode = 5;
+
+    static bool bLast = false;
+    bool bNow = glfwGetKey(window, GLFW_KEY_B) == GLFW_PRESS;
+
+    if (bNow && !bLast)
+    {
+        buildingcamchosen--;
+        if(buildingcamchosen<0)
+            buildingcamchosen+=numBuildings;
+        buildingcamchosen%=numBuildings;
+    }
+    bLast = bNow;
 }
 
 unsigned int loadTexture(const char *path)

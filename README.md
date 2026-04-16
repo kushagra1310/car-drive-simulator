@@ -34,6 +34,7 @@ A sleek, 3D driving simulation built from scratch using C++ and OpenGL. Drive a 
 | **LEFT Arrow** | Pan Camera Left (Only works in **Ground Cam** mode) |
 | **RIGHT Arrow**| Pan Camera Right (Only works in **Ground Cam** mode) |
 | **N** | Day/Night toggle |
+| **B** | Select next building in Ground or Light Cam |
 
 ---
 
@@ -43,8 +44,8 @@ Press the number keys to seamlessly switch between different cinematic views:
 
 * **`0` - Sky Cam:** A high-altitude, top-down view of the entire track.
 * **`1` - Car Cam:** A classic 3rd-person chase camera mounted right behind the car.
-* **`2` - Ground Cam:** A spectator view from the base of the first building. (Use `Left/Right` arrows to pan your head).
-* **`3` - Light Cam:** A dynamic, swinging camera mounted to the streetlamp of the first building.
+* **`2` - Ground Cam:** A spectator view from the base of the selected building. (Use `Left/Right` arrows to pan your head).
+* **`3` - Light Cam:** A dynamic, swinging camera mounted to the streetlamp of the selected building.
 * **`4` - Heli Cam:** A high-angle helicopter chase camera tracking the car from above.
 * **`5` - Custom Cam (Default):** A static camera that you can manually position using the **ImGui "Camera Director" window** on your screen.
 
