@@ -76,6 +76,8 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "uniform sampler2D texture1;\n"
                                    "uniform bool isRoad;\n"
                                    "uniform vec4 ourColour;\n"
+                                   "uniform bool isBuilding;\n"
+                                   "uniform vec3 buildingScale;\n"
                                    "uniform vec3 viewPos;\n"
                                    "uniform float specularStrength;\n"
                                    "uniform float shininess;\n"
@@ -190,6 +192,32 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "        result += CalcPointLight(pointLights[i], norm, FragPos, viewDir, baseColor);\n"
                                    "    for(int i = 0; i < 2; i++)\n"
                                    "        result += CalcSpotLight(spotLights[i], norm, FragPos, viewDir, baseColor);\n"
+                                   "    if (isBuilding) {\n"
+                                   "        if (abs(norm.y) < 0.5) {\n"
+
+                                   "            if (TexCoords.x > 0.05 && TexCoords.x < 0.95 && TexCoords.y > 0.05 && TexCoords.y < 0.95) {\n"
+                                   "                float widthScale = abs(norm.z) > 0.5 ? buildingScale.x : buildingScale.z;\n"
+
+                                   "                vec2 gridUV = TexCoords * vec2(widthScale * 0.65, buildingScale.y * 0.25);\n"
+                                   "                vec2 grid = fract(gridUV);\n"
+                                   "                \n"
+
+                                   "                if (grid.x > 0.3 && grid.x < 0.7 && grid.y > 0.3 && grid.y < 0.7) {\n"
+                                   "                    float cellID = dot(floor(gridUV), vec2(12.9898, 78.233));\n"
+                                   "                    float rand = fract(sin(cellID + floor(FragPos.x + FragPos.z)) * 43758.5453);\n"
+                                   "                    \n"
+
+                                   "                    if (abs(grid.x - 0.5) < 0.04 || abs(grid.y - 0.5) < 0.04) {\n"
+                                   "                        result = vec3(0.05, 0.05, 0.05); // Dark frame color\n"
+                                   "                    } else if (rand > 0.5) {\n"
+                                   "                        result = vec3(1.0, 0.85, 0.5); // Warm interior light\n"
+                                   "                    } else {\n"
+                                   "                        result = vec3(0.03, 0.04, 0.06); // Dark, slightly blue night glass\n"
+                                   "                    }\n"
+                                   "                }\n"
+                                   "            }\n"
+                                   "        }\n"
+                                   "    }\n"
                                    "    float distance = length(viewPos - FragPos);\n"
                                    "    float fogFactor = (fogFar - distance) / (fogFar - fogNear);\n"
                                    "    fogFactor = clamp(fogFactor, 0.0, 1.0);\n"
@@ -198,19 +226,19 @@ const char *fragmentShaderSource = "#version 330 core\n"
 
                                    "}\0";
 
-float camx = 0.0f, camy = 3.0f, camz = 10.0f;
-float trackinnerRadius = 4.0f;
-float trackouterRadius = 7.0f;
+float camx = 0.0f, camy = 40.0f, camz = 10.0f;
+float trackinnerRadius = 6.0f;
+float trackouterRadius = 10.0f;
 float trackRadius = (trackinnerRadius + trackouterRadius) / 2.0f;
 float fanAngle = 0.0f;
 float fanSpeed = 0.01f;
 
-float worldMinX = -15.0f;
-float worldMaxX = 15.0f;
-float worldMinZ = -15.0f;
-float worldMaxZ = 15.0f;
-float wallHeight = 3.0f;
-float wallThickness = 0.5f;
+float worldMinX = -25.0f;
+float worldMaxX = 25.0f;
+float worldMinZ = -25.0f;
+float worldMaxZ = 25.0f;
+float wallHeight = 5.0f;
+float wallThickness = 1.0f;
 
 float carHalfX = 1.0f;
 float carHalfZ = 2.0f;
@@ -433,7 +461,6 @@ public:
         shader.setVec3("spotLights[0].direction", trueForward);
         shader.setVec3("spotLights[1].position", rightHoloPos);
         shader.setVec3("spotLights[1].direction", trueForward);
-        shader.setVec3("spotLights[0].specular", 1.0f, 1.0f, 1.0f);
         shader.setFloat("spotLights[0].constant", 1.0f);
         shader.setFloat("spotLights[0].linear", 0.045f);
         shader.setFloat("spotLights[0].quadratic", 0.0075f);
@@ -445,6 +472,7 @@ public:
         shader.setFloat("spotLights[1].cutOff", glm::cos(glm::radians(15.0f)));
         shader.setFloat("spotLights[1].outerCutOff", glm::cos(glm::radians(25.0f)));
         shader.setVec3("spotLights[1].specular", 1.0f, 1.0f, 1.0f);
+        shader.setVec3("spotLights[0].specular", 1.0f, 1.0f, 1.0f);
         if (headlightsOn)
         {
             shader.setVec3("spotLights[0].ambient", 0.0f, 0.0f, 0.0f);
@@ -692,9 +720,12 @@ int main()
         Building b;
 
         int floors = 1 + rand() % 3;
-        float height = floors * 2.0f;
+        float height = floors * 4.0f;
 
-        b.scale = glm::vec3(2.0f, height, 2.0f);
+        float bWidth = 4.0f + (rand() % 3);
+        float bDepth = 4.0f + (rand() % 3);
+
+        b.scale = glm::vec3(bWidth, height, bDepth);
 
         b.position = glm::vec3(
             radius * cos(angle),
@@ -741,9 +772,9 @@ int main()
         lastFrameTime = currentFrameTime;
 
         ImGui::Begin("Camera Director");
-        ImGui::SliderFloat("Camera X (L/R)", &camx, -10.0f, 10.0f);
-        ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 40.0f);
-        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -30.0f, 30.0f);
+        ImGui::SliderFloat("Camera X (L/R)", &camx, -30.0f, 30.0f);
+        ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 60.0f);
+        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -50.0f, 50.0f);
         ImGui::End();
         glm::mat4 view = glm::mat4(1.0f);
         if (cur_camera_mode == CUSTOM_CAM)
@@ -756,7 +787,7 @@ int main()
         }
         else if (cur_camera_mode == SKY_CAM)
         {
-            camx = 0.0f, camy = 40.0f, camz = 0.625f;
+            camx = 0.0f, camy = 60.0f, camz = 0.625f;
             view = glm::lookAt(
                 glm::vec3(camx, camy, camz), // camera position
                 glm::vec3(0.0f, 0.0f, 0.0f), // look at
@@ -793,24 +824,45 @@ int main()
             glm::vec2 dir2D = glm::normalize(glm::vec2(b.position.x, b.position.z));
             glm::vec3 outward = glm::vec3(dir2D.x, 0.0f, dir2D.y);
             glm::vec3 inward = -outward;
-            glm::vec3 polePos = b.position + inward * (b.scale.x * 0.5f + 0.2f);
-            float poleHeight = b.scale.y + 1.0f;
-            glm::vec3 poleTop = polePos + glm::vec3(0.0f, poleHeight / 2.0f - 0.1f, 0.0f);
-            float armLength = 1.0f;
+
+            float poleHeight = 1.0f;
+            float halfExtent =
+                abs(inward.x) * (b.scale.x / 2.0f) +
+                abs(inward.z) * (b.scale.z / 2.0f);
+
+            // Slight inset so it stays on roof
+            float margin = 0.2f;
+
+            glm::vec3 polePos = b.position + inward * (halfExtent - margin);
+            // glm::vec3 polePos = b.position + inward * (b.scale.x * 0.5f - 0.2f);
+            polePos.y = b.scale.y + (poleHeight / 2.0f);
+
+            glm::vec3 poleTop = polePos + glm::vec3(0.0f, poleHeight / 2.0f - 0.04f, 0.0f);
+            float armLength = 1.5f;
             glm::vec3 lightPos = poleTop + inward * armLength;
-            camx = lightPos.x, camy = lightPos.y, camz = lightPos.z;
-            glm::vec3 camPos = glm::vec3(camx, camy, camz);
 
             glm::vec3 target = glm::vec3(dir2D.x * trackRadius, 0.0f, dir2D.y * trackRadius);
             glm::vec3 baseDir = glm::normalize(target - lightPos);
+
             float time = glfwGetTime();
             float swing = 15.0f * sin(time * 0.7f + b.lightPhase);
             glm::mat4 swingRot = glm::rotate(glm::mat4(1.0f), glm::radians(swing), glm::vec3(0, 1, 0));
             glm::vec3 finalDir = glm::normalize(glm::vec3(swingRot * glm::vec4(baseDir, 0.0f)));
+
+            glm::vec3 camPos = lightPos + (finalDir * 0.3f) - glm::vec3(0.0f, 0.2f, 0.0f);
+
+            camx = camPos.x;
+            camy = camPos.y;
+            camz = camPos.z;
+
+            glm::vec3 worldUp = glm::vec3(0.0f, 1.0f, 0.0f);
+            glm::vec3 right = glm::normalize(glm::cross(worldUp, finalDir));
+            glm::vec3 safeUp = glm::cross(finalDir, right);
+
             view = glm::lookAt(
                 camPos,
                 camPos + finalDir,
-                glm::vec3(0.0f, 1.0f, 0.0f));
+                safeUp);
         }
         else if (cur_camera_mode == HELI_CAM)
         {
@@ -884,7 +936,7 @@ int main()
             shader.setVec3("dirLight.diffuse", 0.8f, 0.8f, 0.7f);
             shader.setVec3("dirLight.specular", 0.2f, 0.2f, 0.2f);
         }
-
+        // remember to fix buildings too close issue
         int numLights = 5;
         shader.setInt("numPointLights", numLights);
         int lightindex = 0;
@@ -894,9 +946,9 @@ int main()
             glm::vec3 outward = glm::vec3(dir2D.x, 0.0f, dir2D.y);
             glm::vec3 inward = -outward;
 
-            glm::vec3 polePos = b.position + inward * (b.scale.x * 0.5f + 0.2f);
-            float poleHeight = b.scale.y + 1.0f;
-            polePos.y = poleHeight / 2.0f; // Center height
+            float poleHeight = 1.0f;
+            glm::vec3 polePos = b.position + inward * (b.scale.z * 0.5f - 0.2f);
+            polePos.y = b.scale.y + (poleHeight / 2.0f); // Base sits exactly on roof
 
             glm::mat4 pole = glm::mat4(1.0f);
             pole = glm::translate(pole, polePos);
@@ -908,8 +960,8 @@ int main()
             shader.setFloat("shininess", 8.0f);
             cubeMesh.draw();
 
-            glm::vec3 poleTop = polePos + glm::vec3(0.0f, poleHeight / 2.0f - 0.1f, 0.0f);
-            float armLength = 1.0f;
+            glm::vec3 poleTop = polePos + glm::vec3(0.0f, poleHeight / 2.0f - 0.04f, 0.0f);
+            float armLength = 1.5f;
             glm::vec3 armPos = poleTop + inward * (armLength / 2.0f);
 
             glm::mat4 arm = glm::mat4(1.0f);
@@ -1017,6 +1069,8 @@ int main()
         shader.setMat4("model", wall);
         cubeMesh.draw();
 
+        shader.setBool("isBuilding", true);
+
         for (auto &b : buildings)
         {
             glm::vec3 toRoad = glm::normalize(glm::vec3(0, 0, 0) - b.position);
@@ -1029,6 +1083,8 @@ int main()
 
             shader.setMat4("model", model);
             shader.setVec4("ourColour", b.color.x, b.color.y, b.color.z, 1.0f);
+
+            shader.setVec3("buildingScale", b.scale);
 
             // matte surface
             shader.setFloat("specularStrength", 0.1f);
@@ -1047,6 +1103,7 @@ int main()
 
             cubeMesh.draw();
         }
+        shader.setBool("isBuilding", false);
         shader.setBool("useTexture", false);
         for (auto &b : buildings)
         {
@@ -1507,9 +1564,9 @@ void processInput(GLFWwindow *window, Car &car)
     if (bNow && !bLast)
     {
         buildingcamchosen--;
-        if(buildingcamchosen<0)
-            buildingcamchosen+=numBuildings;
-        buildingcamchosen%=numBuildings;
+        if (buildingcamchosen < 0)
+            buildingcamchosen += numBuildings;
+        buildingcamchosen %= numBuildings;
     }
     bLast = bNow;
 }
