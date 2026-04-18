@@ -682,6 +682,8 @@ int main()
     unsigned int brickTex = loadTexture("brick.jpg");
     unsigned int woodTex = loadTexture("wood.jpg");
     unsigned int glassTex = loadTexture("glass.jpg");
+    unsigned int grassTex = loadTexture("grass.jpg");
+    unsigned int asphaltTex = loadTexture("asphalt.jpg");
 
     // IMGUI INITIALIZATION
     IMGUI_CHECKVERSION();
@@ -1128,8 +1130,12 @@ int main()
         shader.setBool("isRoad", false);
         shader.setFloat("specularStrength", 0.0f);
 
-        worldMesh.draw();
+        shader.setBool("useTexture", true);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, grassTex);
 
+        worldMesh.draw();
+        shader.setBool("useTexture", false);
         glm::vec3 cameraPos = glm::vec3(camx, camy, camz);
 
         shader.setFloat("specularStrength", 1.5f);
@@ -1144,9 +1150,13 @@ int main()
         glm::mat4 trackModel = glm::mat4(1.0f);
         shader.setMat4("model", trackModel);
         shader.setBool("isRoad", true);
+        shader.setBool("useTexture", true);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, asphaltTex);
         trackMesh.draw();
         outerTrackMesh.draw();
         laneMesh.draw();
+        shader.setBool("useTexture", false);
         shader.setBool("isRoad", false);
         shader.setVec4("ourColour", 0.6f, 0.6f, 0.6f, 1.0f);
         shader.setFloat("specularStrength", 0.2f);
