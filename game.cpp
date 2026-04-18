@@ -122,6 +122,7 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "uniform vec3 fogColor;\n"
                                    "uniform float fogNear;\n"
                                    "uniform float fogFar;\n"
+                                   "uniform bool isNight;\n"
 
                                    "vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, vec3 baseColor) {\n"
                                    "    vec3 lightDir = normalize(-light.direction);\n"
@@ -209,10 +210,20 @@ const char *fragmentShaderSource = "#version 330 core\n"
 
                                    "                    if (abs(grid.x - 0.5) < 0.04 || abs(grid.y - 0.5) < 0.04) {\n"
                                    "                        result = vec3(0.05, 0.05, 0.05); // Dark frame color\n"
-                                   "                    } else if (rand > 0.5) {\n"
-                                   "                        result = vec3(1.0, 0.85, 0.5); // Warm interior light\n"
+                                   "                    } else if (isNight) {\n"
+                                   "                        // Nighttime behavior\n"
+                                   "                        if (rand > 0.5) {\n"
+                                   "                            result = vec3(1.0, 0.85, 0.5); // Warm interior light\n"
+                                   "                        } else {\n"
+                                   "                            result = vec3(0.03, 0.04, 0.06); // Dark, slightly blue night glass\n"
+                                   "                        }\n"
                                    "                    } else {\n"
-                                   "                        result = vec3(0.03, 0.04, 0.06); // Dark, slightly blue night glass\n"
+                                   "                        // Daytime behavior\n"
+                                   "                        if (rand > 0.7) {\n"
+                                   "                            result = vec3(0.15, 0.15, 0.15); // Darker room or blinds drawn\n"
+                                   "                        } else {\n"
+                                   "                            result = vec3(0.3, 0.5, 0.75); // Light blue sky reflection\n"
+                                   "                        }\n"
                                    "                    }\n"
                                    "                }\n"
                                    "            }\n"
@@ -760,7 +771,7 @@ int main()
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
         shader.use();
-
+        shader.setBool("isNight", isNightMode);
         shader.setVec3("fogColor", glm::vec3(0.05f, 0.08f, 0.15f));
 
         shader.setFloat("fogNear", 15.0f);
