@@ -39,6 +39,12 @@ struct Building
     float lightPhase;
 };
 
+struct StreetLight
+{
+    glm::vec3 position;
+    glm::vec3 direction;
+};
+
 enum camera_mode
 {
     SKY_CAM,
@@ -114,7 +120,7 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "    vec3 specular;\n"
                                    "};\n"
 
-                                   "#define NR_POINT_LIGHTS 10\n"
+                                   "#define NR_POINT_LIGHTS 13\n"
                                    "uniform DirLight dirLight;\n"
                                    "uniform PointLight pointLights[NR_POINT_LIGHTS];\n"
                                    "uniform int numPointLights;\n"
@@ -171,17 +177,14 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "    if (useTexture) baseColor = texture(texture1, TexCoords).rgb;\n"
                                    "    else baseColor = ourColour.rgb;\n"
                                    "    if (isRoad) {\n"
-
                                    "        float centerDist = abs(TexCoords.x - 0.5);\n"
-                                   "        bool isDash = fract(TexCoords.y * 10.0) > 0.5;\n"
-                                   "        \n"
-
-                                   "        if (centerDist < 0.015 && isDash) {\n"
+                                   "        bool isDash = fract(TexCoords.y * 8.0) > 0.5;\n"
+                                   "        if (centerDist < 0.02 && isDash) {\n"
                                    "            baseColor = vec3(0.9, 0.9, 0.9);\n"
                                    "        }\n"
-
-                                   "        if (TexCoords.x < 0.02 || TexCoords.x > 0.98) {\n"
-                                   "            baseColor = vec3(0.9, 0.9, 0.9);\n"
+                                   "        float edgeFade = smoothstep(0.0, 0.04, TexCoords.x) * smoothstep(0.0, 0.04, 1.0 - TexCoords.x);\n"
+                                   "        if (TexCoords.x < 0.04 || TexCoords.x > 0.96) {\n"
+                                   "            baseColor = mix(vec3(0.9, 0.9, 0.9), baseColor, edgeFade > 0.5 ? 1.0 : 0.0);\n"
                                    "        }\n"
                                    "    }\n"
                                    "    vec3 norm = normalize(Normal);\n"
@@ -642,7 +645,12 @@ bool checkBuildingCollision(Car &car, vector<Building> &buildings);
 
 bool checkTreeCollision(Car &car);
 
+bool checkStreetLightCollision(Car &car, vector<StreetLight> &perimeterLights);
+
 void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position);
+
+void generateConnectingLane(float startX, float endX, float width, vector<Vertex> &vertices, vector<unsigned int> &indices);
+void generateRoundedRectTrack(float hw, float hd, float roadWidth, float cornerRadius, int cornerSegments, vector<Vertex> &vertices, vector<unsigned int> &indices);
 
 int main()
 {
@@ -701,6 +709,45 @@ int main()
     generateCylinder(0.5f, 0.3f, 20, cylV, cylI);
     Mesh wheelMesh(cylV, cylI);
 
+    float outerRoadMargin = 2.0f;
+    float outerRoadWidth = 4.0f;
+    float outerCornerRadius = 6.0f;
+
+    float outerHw = worldMaxX - outerRoadMargin;
+    float outerHd = worldMaxZ - outerRoadMargin;
+
+    float outerInnerBound = outerHw - outerRoadWidth;
+
+    vector<Vertex> outerRectV;
+    vector<unsigned int> outerRectI;
+    generateRoundedRectTrack(outerHw, outerHd, outerRoadWidth, outerCornerRadius, 20, outerRectV, outerRectI);
+    Mesh outerTrackMesh(outerRectV, outerRectI);
+
+    vector<Vertex> laneV;
+    vector<unsigned int> laneI;
+    generateConnectingLane(trackouterRadius, outerInnerBound, outerRoadWidth, laneV, laneI);
+    Mesh laneMesh(laneV, laneI);
+
+    float lightOffsetZ = outerHd + 0.5f;
+    float lightOffsetX = outerHw + 0.5f;
+
+    float spreadX = outerHw / 2.0f;
+    float spreadZ = outerHd / 2.0f;
+
+    vector<StreetLight> perimeterLights = {
+        // Top edge (facing -Z)
+        {{spreadX, 0.0f, lightOffsetZ}, {0.0f, 0.0f, -1.0f}},
+        {{-spreadX, 0.0f, lightOffsetZ}, {0.0f, 0.0f, -1.0f}},
+        // Bottom edge (facing +Z)
+        {{spreadX, 0.0f, -lightOffsetZ}, {0.0f, 0.0f, 1.0f}},
+        {{-spreadX, 0.0f, -lightOffsetZ}, {0.0f, 0.0f, 1.0f}},
+        // Right edge (facing -X)
+        {{lightOffsetX, 0.0f, spreadZ}, {-1.0f, 0.0f, 0.0f}},
+        {{lightOffsetX, 0.0f, -spreadZ}, {-1.0f, 0.0f, 0.0f}},
+        // Left edge (facing +X)
+        {{-lightOffsetX, 0.0f, spreadZ}, {1.0f, 0.0f, 0.0f}},
+        {{-lightOffsetX, 0.0f, -spreadZ}, {1.0f, 0.0f, 0.0f}}};
+
     vector<Vertex> trackV;
     vector<unsigned int> trackI;
 
@@ -724,9 +771,18 @@ int main()
 
     float radius = trackouterRadius + 3.0f;
 
+    float forbiddenAngle = 0.0f;     // lane direction (+X)
+    float gap = glm::radians(30.0f); // size of empty region
+
+    float usableAngle = 2 * M_PI - gap;
+
     for (int i = 0; i < numBuildings; i++)
     {
-        float angle = i * (2 * M_PI / numBuildings);
+        float t = (float)i / numBuildings;
+        float angle = t * usableAngle;
+
+        if (angle >= forbiddenAngle)
+            angle += gap;
 
         Building b;
 
@@ -750,8 +806,7 @@ int main()
             (rand() % 100) / 100.0f,
             (rand() % 100) / 100.0f);
 
-        b.lightColor = lightColors[floor(rand() % lightColors.size())];
-
+        b.lightColor = lightColors[rand() % lightColors.size()];
         b.fanSpeed = 0.01f + (rand() % 100) / 10000.0f;
         b.lightPhase = rand() % 360;
 
@@ -878,7 +933,7 @@ int main()
         else if (cur_camera_mode == HELI_CAM)
         {
             // glm::vec3 localz=glm::normalize(glm::cross(car.direction, glm::vec3(0.0f, 1.0f, 0.0f)));
-            glm::vec3 camPos = car.position + glm::vec3(0.0, 5.0f, 0.0f) + 7.0f * (car.direction);
+            glm::vec3 camPos = car.position + glm::vec3(0.0, 4.0f, 0.0f) + 7.0f * (car.direction);
             camx = camPos.x, camy = camPos.y, camz = camPos.z;
             view = glm::lookAt(
                 camPos,
@@ -909,7 +964,7 @@ int main()
         processInput(window, car);
         car.update();
 
-        bool collided = checkWallCollision(car) || checkBuildingCollision(car, buildings) || checkTreeCollision(car);
+        bool collided = checkWallCollision(car) || checkBuildingCollision(car, buildings) || checkTreeCollision(car) || checkStreetLightCollision(car, perimeterLights);
 
         if (collided)
         {
@@ -948,8 +1003,8 @@ int main()
             shader.setVec3("dirLight.specular", 0.2f, 0.2f, 0.2f);
         }
         // remember to fix buildings too close issue
-        int numLights = 5;
-        shader.setInt("numPointLights", numLights);
+        int numLights = buildings.size() + perimeterLights.size();
+        shader.setInt("numPointLights", min(numLights, 13));
         int lightindex = 0;
         for (auto &b : buildings)
         {
@@ -1022,7 +1077,50 @@ int main()
             shader.setVec4("ourColour", b.lightColor.r * 1.5f, b.lightColor.g * 1.5f, b.lightColor.b * 1.5f, 1.0f);
             cubeMesh.draw();
         }
+        float poleH = 4.0f;
+        for (auto &pl : perimeterLights)
+        {
+            glm::vec3 poleBase = pl.position;
+            poleBase.y = poleH / 2.0f;
 
+            glm::mat4 pole = glm::translate(glm::mat4(1.0f), poleBase);
+            pole = glm::scale(pole, glm::vec3(0.1f, poleH, 0.1f));
+            shader.setMat4("model", pole);
+            shader.setVec4("ourColour", 0.2f, 0.2f, 0.2f, 1.0f);
+            shader.setFloat("specularStrength", 0.1f);
+            shader.setFloat("shininess", 8.0f);
+            cubeMesh.draw();
+
+            glm::vec3 armPos = poleBase + glm::vec3(0.0f, poleH / 2.0f, 0.0f) + glm::vec3(pl.direction.x, 0.0f, pl.direction.z) * 0.75f;
+            glm::mat4 arm = glm::translate(glm::mat4(1.0f), armPos);
+            float yaw = atan2(pl.direction.x, pl.direction.z);
+            arm = glm::rotate(arm, yaw, glm::vec3(0, 1, 0));
+            arm = glm::scale(arm, glm::vec3(0.07f, 0.07f, 1.5f));
+            shader.setMat4("model", arm);
+            shader.setVec4("ourColour", 0.25f, 0.25f, 0.25f, 1.0f);
+            cubeMesh.draw();
+
+            glm::vec3 lightPos = poleBase + glm::vec3(0.0f, poleH / 2.0f - 0.05f, 0.0f) + glm::vec3(pl.direction.x, 0.0f, pl.direction.z) * 1.5f;
+            glm::mat4 head = glm::translate(glm::mat4(1.0f), lightPos);
+            head = glm::scale(head, glm::vec3(0.25f, 0.15f, 0.4f));
+            shader.setMat4("model", head);
+            shader.setVec4("ourColour", 1.0f, 0.95f, 0.7f, 1.0f);
+            cubeMesh.draw();
+
+            if (lightindex < 13)
+            {
+                float intensity = isNightMode ? 1.0f : 0.0f;
+                string base = "pointLights[" + to_string(lightindex) + "]";
+                shader.setVec3(base + ".position", lightPos);
+                shader.setVec3(base + ".ambient", glm::vec3(0.01f) * intensity);
+                shader.setVec3(base + ".diffuse", glm::vec3(1.0f, 0.9f, 0.6f) * intensity);
+                shader.setVec3(base + ".specular", glm::vec3(1.0f) * intensity);
+                shader.setFloat(base + ".constant", 1.0f);
+                shader.setFloat(base + ".linear", 0.04f);
+                shader.setFloat(base + ".quadratic", 0.012f);
+                lightindex++;
+            }
+        }
         glm::mat4 worldModel = glm::mat4(1.0f);
         worldModel = glm::translate(worldModel, glm::vec3(0.0f, -0.05f, 0.0f));
         shader.setMat4("model", worldModel);
@@ -1047,6 +1145,8 @@ int main()
         shader.setMat4("model", trackModel);
         shader.setBool("isRoad", true);
         trackMesh.draw();
+        outerTrackMesh.draw();
+        laneMesh.draw();
         shader.setBool("isRoad", false);
         shader.setVec4("ourColour", 0.6f, 0.6f, 0.6f, 1.0f);
         shader.setFloat("specularStrength", 0.2f);
@@ -1328,6 +1428,53 @@ bool checkBuildingCollision(Car &car, vector<Building> &buildings)
 
     return false;
 }
+bool checkStreetLightCollision(Car &car, vector<StreetLight> &perimeterLights)
+{
+    glm::vec3 cForward = glm::normalize(car.direction);
+    glm::vec3 cRight = glm::normalize(glm::cross(cForward, glm::vec3(0, 1, 0)));
+
+    float carHalfX = 1.0f;
+    float carHalfZ = 2.0f;
+
+    // Pole is 0.1 wide (scale x/z = 0.1), so half-extent = 0.05
+    float poleHalf = 0.05f;
+
+    // World-axis unit vectors for the pole (it never rotates)
+    glm::vec3 poleRight = glm::vec3(1.0f, 0.0f, 0.0f);
+    glm::vec3 poleForward = glm::vec3(0.0f, 0.0f, 1.0f);
+
+    for (auto &pl : perimeterLights)
+    {
+        // Pole base is at pl.position with y = poleH/2, but XZ center is pl.position
+        glm::vec3 polePos = glm::vec3(pl.position.x, 0.0f, pl.position.z);
+
+        glm::vec3 d = car.position - polePos;
+        d.y = 0.0f;
+
+        glm::vec3 axes[4] = {cRight, cForward, poleRight, poleForward};
+
+        bool separated = false;
+        for (int i = 0; i < 4; i++)
+        {
+            glm::vec3 &ax = axes[i];
+
+            float carProj = carHalfX * abs(glm::dot(cRight, ax)) + carHalfZ * abs(glm::dot(cForward, ax));
+            float poleProj = poleHalf * abs(glm::dot(poleRight, ax)) + poleHalf * abs(glm::dot(poleForward, ax));
+            float dist = abs(glm::dot(d, ax));
+
+            if (dist > carProj + poleProj + epsilon)
+            {
+                separated = true;
+                break;
+            }
+        }
+
+        if (!separated)
+            return true;
+    }
+
+    return false;
+}
 void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position)
 {
     shader.setVec4("ourColour", 0.15f, 0.1f, 0.05f, 1.0f);
@@ -1450,6 +1597,87 @@ void generateCylinder(float radius, float width, int sectors,
     }
 }
 
+void generateRoundedRectTrack(float hw, float hd, float roadWidth, float cornerRadius, int cornerSegments, vector<Vertex> &vertices, vector<unsigned int> &indices)
+{
+    float cx = hw - cornerRadius;
+    float cz = hd - cornerRadius;
+    float innerR = cornerRadius - roadWidth;
+    float outerR = cornerRadius;
+
+    vector<glm::vec2> centers = {
+        {cx, cz}, {-cx, cz}, {-cx, -cz}, {cx, -cz}};
+    float startAngles[4] = {0.0f, (float)M_PI / 2.0f, (float)M_PI, 3.0f * (float)M_PI / 2.0f};
+
+    // Estimate total perimeter for UV normalisation
+    float straightLen = 2.0f * ((2.0f * cx) + (2.0f * cz));
+    float cornerLen = 2.0f * (float)M_PI * outerR; // full circle worth of corners
+    float totalLen = straightLen + cornerLen;
+
+    float uvY = 0.0f;
+    int totalVerts = 0;
+
+    for (int i = 0; i < 4; i++)
+    {
+        for (int j = 0; j <= cornerSegments; j++)
+        {
+            float t = (float)j / cornerSegments;
+            float angle = startAngles[i] + ((float)M_PI / 2.0f) * t;
+            float cosA = cos(angle);
+            float sinA = sin(angle);
+
+            float outX = centers[i].x + outerR * cosA;
+            float outZ = centers[i].y + outerR * sinA;
+            float inX = centers[i].x + innerR * cosA;
+            float inZ = centers[i].y + innerR * sinA;
+
+            float arcStep = ((float)M_PI / 2.0f) * outerR / cornerSegments;
+            if (j > 0)
+                uvY += arcStep / totalLen;
+
+            vertices.push_back({{outX, 0.0f, outZ}, {0.0f, 1.0f, 0.0f}, {1.0f, uvY}});
+            vertices.push_back({{inX, 0.0f, inZ}, {0.0f, 1.0f, 0.0f}, {0.0f, uvY}});
+            totalVerts++;
+        }
+
+        if (i == 0 || i == 2)
+            uvY += (2.0f * cx) / totalLen;
+        else
+            uvY += (2.0f * cz) / totalLen;
+    }
+
+    // --- FIX APPLIED HERE ---
+    // Push a duplicate of the very first vertices to close the UV seam cleanly
+    vertices.push_back({{centers[0].x + outerR * cos(0.0f), 0.0f, centers[0].y + outerR * sin(0.0f)}, {0.0f, 1.0f, 0.0f}, {1.0f, uvY}});
+    vertices.push_back({{centers[0].x + innerR * cos(0.0f), 0.0f, centers[0].y + innerR * sin(0.0f)}, {0.0f, 1.0f, 0.0f}, {0.0f, uvY}});
+    totalVerts++;
+
+    // Generate indices as a continuous strip without using modulo wrapping
+    for (int i = 0; i < totalVerts - 1; i++)
+    {
+        int k = i * 2;
+        int nextK = (i + 1) * 2;
+
+        indices.push_back(k);
+        indices.push_back(nextK);
+        indices.push_back(k + 1);
+        indices.push_back(nextK);
+        indices.push_back(nextK + 1);
+        indices.push_back(k + 1);
+    }
+}
+
+void generateConnectingLane(float startX, float endX, float width, vector<Vertex> &vertices, vector<unsigned int> &indices)
+{
+    float hz = width / 2.0f;
+    float len = endX - startX;
+    vertices = {
+        {{startX, 0.005f, -hz}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
+        {{endX, 0.005f, -hz}, {0.0f, 1.0f, 0.0f}, {0.0f, len / width}},
+        {{endX, 0.005f, hz}, {0.0f, 1.0f, 0.0f}, {1.0f, len / width}},
+        {{startX, 0.005f, hz}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}}};
+    indices = {0, 1, 2, 0, 2, 3};
+}
+
 void generateTrack(float innerR, float outerR, int segments,
                    vector<Vertex> &vertices,
                    vector<unsigned int> &indices)
@@ -1501,7 +1729,7 @@ void processInput(GLFWwindow *window, Car &car)
             car.speed = 0.0f;
 
         // clamp speed
-        car.speed = glm::clamp(car.speed, -1.0f, 1.0f);
+        car.speed = glm::clamp(car.speed, -5.0f, 5.0f);
 
         float turnSpeed = 0.02f;
 
