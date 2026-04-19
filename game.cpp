@@ -52,7 +52,7 @@ enum camera_mode
     GROUND_CAM,
     LIGHT_CAM,
     HELI_CAM,
-    CUSTOM_CAM
+    CINEMATIC_CAM
 };
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
@@ -259,6 +259,7 @@ float carHalfZ = 2.0f;
 
 float epsilon = 0.01f;
 float camYaw = 0.0f;
+float heliYaw = 0.0f;
 int cur_camera_mode = 5;
 bool gameOver = false;
 bool isNightMode = false;
@@ -774,17 +775,17 @@ int main()
     float radius = trackouterRadius + 3.0f;
 
     float forbiddenAngle = 0.0f;     // lane direction (+X)
-    float gap = glm::radians(30.0f); // size of empty region
+    float gap = glm::radians(40.0f); // size of empty region
+
+    float uniformDistanceToTrack = 0.3f;
 
     float usableAngle = 2 * M_PI - gap;
 
+    float arcPerBuilding = usableAngle / numBuildings;
+
     for (int i = 0; i < numBuildings; i++)
     {
-        float t = (float)i / numBuildings;
-        float angle = t * usableAngle;
-
-        if (angle >= forbiddenAngle)
-            angle += gap;
+        float angle = (gap / 2.0f) + (i * arcPerBuilding) + (arcPerBuilding / 2.0f);
 
         Building b;
 
@@ -795,11 +796,11 @@ int main()
         float bDepth = 4.0f + (rand() % 3);
 
         b.scale = glm::vec3(bWidth, height, bDepth);
-
+        float specificRadius = trackouterRadius + uniformDistanceToTrack + (b.scale.z / 2.0f);
         b.position = glm::vec3(
-            radius * cos(angle),
+            specificRadius * cos(angle),
             b.scale.y / 2.0f,
-            radius * sin(angle));
+            specificRadius * sin(angle));
 
         b.type = rand() % 3;
 
@@ -821,6 +822,7 @@ int main()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
+        ImGui::Text("Car Speed: %f", car.speed);
         if (isNightMode)
             glClearColor(0.02f, 0.02f, 0.08f, 1.0f);
         else
@@ -845,12 +847,24 @@ int main()
         ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -50.0f, 50.0f);
         ImGui::End();
         glm::mat4 view = glm::mat4(1.0f);
-        if (cur_camera_mode == CUSTOM_CAM)
+        if (cur_camera_mode == CINEMATIC_CAM)
         {
+            float time = glfwGetTime();
+
+            float orbitSpeed = 0.15f;
+            float orbitRadius = 35.0f;
+
+            camx = sin(time * orbitSpeed) * orbitRadius;
+            camz = cos(time * orbitSpeed) * orbitRadius;
+
+            camy = 25.0f + sin(time * 0.1f) * 10.0f;
+
+            glm::vec3 camPos = glm::vec3(camx, camy, camz);
+
             view = glm::lookAt(
-                glm::vec3(camx, camy, camz), // camera position
-                glm::vec3(0.0f, 0.0f, 0.0f), // look at
-                glm::vec3(0.0f, 1.0f, 0.0f)  // up vector
+                camPos,                     
+                car.position,               
+                glm::vec3(0.0f, 1.0f, 0.0f) 
             );
         }
         else if (cur_camera_mode == SKY_CAM)
@@ -934,8 +948,11 @@ int main()
         }
         else if (cur_camera_mode == HELI_CAM)
         {
-            // glm::vec3 localz=glm::normalize(glm::cross(car.direction, glm::vec3(0.0f, 1.0f, 0.0f)));
-            glm::vec3 camPos = car.position + glm::vec3(0.0, 4.0f, 0.0f) + 7.0f * (car.direction);
+            glm::vec3 baseOffset = 7.0f * car.direction;
+            glm::mat4 rot = glm::rotate(glm::mat4(1.0f), glm::radians(heliYaw), glm::vec3(0.0f, 1.0f, 0.0f));
+            glm::vec3 rotatedOffset = glm::vec3(rot * glm::vec4(baseOffset, 0.0f));
+
+            glm::vec3 camPos = car.position + glm::vec3(0.0f, 4.0f, 0.0f) + rotatedOffset;
             camx = camPos.x, camy = camPos.y, camz = camPos.z;
             view = glm::lookAt(
                 camPos,
@@ -1793,6 +1810,15 @@ void processInput(GLFWwindow *window, Car &car)
 
     if (cur_camera_mode == GROUND_CAM && glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS)
         camYaw -= 1.0f;
+
+    float rotSpeed = 1.0f;
+    if (glfwGetKey(window, GLFW_KEY_LEFT) == GLFW_PRESS)
+        heliYaw += rotSpeed;
+    else if (glfwGetKey(window, GLFW_KEY_RIGHT) == GLFW_PRESS)
+        heliYaw -= rotSpeed;
+    else
+        heliYaw = glm::mix(heliYaw, 0.0f, 0.05f);
+    heliYaw = glm::clamp(heliYaw, -30.0f, 30.0f);
 
     if (glfwGetKey(window, GLFW_KEY_0) == GLFW_PRESS)
         cur_camera_mode = 0;
