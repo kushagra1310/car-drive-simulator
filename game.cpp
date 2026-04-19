@@ -52,7 +52,8 @@ enum camera_mode
     GROUND_CAM,
     LIGHT_CAM,
     HELI_CAM,
-    CINEMATIC_CAM
+    CINEMATIC_CAM,
+    
 };
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
@@ -571,7 +572,7 @@ public:
 
     void update()
     {
-        speed *= 0.99f;
+        speed *= 0.995f;
         position += direction * speed;
 
         // float dist = sqrt(position.x * position.x + position.z * position.z);
