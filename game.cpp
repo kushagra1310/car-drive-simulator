@@ -53,7 +53,7 @@ enum camera_mode
     LIGHT_CAM,
     HELI_CAM,
     CINEMATIC_CAM,
-    
+
 };
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
@@ -88,6 +88,8 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "uniform vec3 viewPos;\n"
                                    "uniform float specularStrength;\n"
                                    "uniform float shininess;\n"
+                                   "uniform vec3 emissionColor;\n"
+                                   "uniform bool useEmission;\n"
 
                                    "struct DirLight {\n"
                                    "    vec3 direction;\n"
@@ -236,8 +238,13 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "    float distance = length(viewPos - FragPos);\n"
                                    "    float fogFactor = (fogFar - distance) / (fogFar - fogNear);\n"
                                    "    fogFactor = clamp(fogFactor, 0.0, 1.0);\n"
+                                   "vec3 finalColor = result;\n"
 
-                                   "    FragColor = mix(vec4(fogColor, 1.0), vec4(result, 1.0), fogFactor);\n"
+                                   "if (useEmission) {\n"
+                                   "   finalColor += emissionColor;\n"
+                                   "}\n"
+
+                                   "    FragColor = mix(vec4(fogColor, 1.0), vec4(finalColor, 1.0), fogFactor);\n"
 
                                    "}\0";
 
@@ -523,8 +530,18 @@ public:
         shader.setMat4("model", cabin);
         cubeMesh.draw();
 
-        shader.setVec4("ourColour", 1.0f, 1.0f, 0.8f, 1.0f);
         shader.setFloat("specularStrength", 2.0f);
+        shader.setBool("useEmission", true);
+
+        if (headlightsOn)
+        {
+            shader.setVec3("emissionColor", 1.5f, 1.5f, 1.2f);
+            shader.setFloat("specularStrength", 0.0f);
+        }
+        else
+        {
+            shader.setVec3("emissionColor", 0.0f, 0.0f, 0.0f);
+        }
 
         glm::mat4 hlLeft = glm::translate(model, glm::vec3(0.7f, 0.1f, 1.95f));
         hlLeft = glm::scale(hlLeft, glm::vec3(0.4f, 0.15f, 0.11f));
@@ -535,6 +552,8 @@ public:
         hlRight = glm::scale(hlRight, glm::vec3(0.4f, 0.15f, 0.11f));
         shader.setMat4("model", hlRight);
         cubeMesh.draw();
+
+        shader.setBool("useEmission", false);
 
         shader.setVec4("ourColour", 1.0f, 0.1f, 0.1f, 1.0f);
         glm::mat4 tlLeft = glm::translate(model, glm::vec3(0.7f, 0.1f, -1.95f));
@@ -649,7 +668,7 @@ bool checkTreeCollision(Car &car);
 
 bool checkStreetLightCollision(Car &car, vector<StreetLight> &perimeterLights);
 
-void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position);
+void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position, unsigned int barkTex, unsigned int leavesTex);
 
 void generateConnectingLane(float startX, float endX, float width, vector<Vertex> &vertices, vector<unsigned int> &indices);
 void generateRoundedRectTrack(float hw, float hd, float roadWidth, float cornerRadius, int cornerSegments, vector<Vertex> &vertices, vector<unsigned int> &indices);
@@ -686,6 +705,8 @@ int main()
     unsigned int glassTex = loadTexture("glass.jpg");
     unsigned int grassTex = loadTexture("grass.jpg");
     unsigned int asphaltTex = loadTexture("asphalt.jpg");
+    unsigned int leavesTex = loadTexture("leaves.jpg");
+    unsigned int barkTex = loadTexture("bark.jpg");
 
     // IMGUI INITIALIZATION
     IMGUI_CHECKVERSION();
@@ -863,10 +884,9 @@ int main()
             glm::vec3 camPos = glm::vec3(camx, camy, camz);
 
             view = glm::lookAt(
-                camPos,                     
-                car.position,               
-                glm::vec3(0.0f, 1.0f, 0.0f) 
-            );
+                camPos,
+                car.position,
+                glm::vec3(0.0f, 1.0f, 0.0f));
         }
         else if (cur_camera_mode == SKY_CAM)
         {
@@ -1259,19 +1279,49 @@ int main()
             shader.setVec4("ourColour", 0.3f, 0.3f, 0.3f, 1.0f);
             cubeMesh.draw();
 
-            glm::mat4 fan = glm::mat4(1.0f);
-            fan = glm::translate(fan, b.position);
-            fan = glm::translate(fan, glm::vec3(0.0f, b.scale.y / 2.0f + 0.55f, 0.0f));
-            fan = glm::rotate(fan, fanAngle, glm::vec3(0, 1, 0));
-            fan = glm::scale(fan, glm::vec3(1.2f, 0.05f, 0.2f));
+            glm::vec3 fanBasePos = b.position + glm::vec3(0.0f, b.scale.y / 2.0f + 0.6f, 0.0f);
 
-            shader.setMat4("model", fan);
-            shader.setVec4("ourColour", 0.8f, 0.8f, 0.2f, 1.0f);
+            glm::mat4 hub = glm::mat4(1.0f);
+            hub = glm::translate(hub, fanBasePos);
+            hub = glm::scale(hub, glm::vec3(0.25f, 0.15f, 0.25f));
+
+            shader.setMat4("model", hub);
+            shader.setVec4("ourColour", 0.3f, 0.3f, 0.3f, 1.0f);
+            shader.setFloat("specularStrength", 0.5f);
+            shader.setFloat("shininess", 32.0f);
             cubeMesh.draw();
+
+            int bladeCount = 4;
+            float bladeLength = 1.2f;
+            float bladeWidth = 0.18f;
+
+            for (int i = 0; i < bladeCount; i++)
+            {
+                float angle = fanAngle * (50.0f + b.fanSpeed * 200.0f) + (i * (360.0f / bladeCount));
+
+                glm::mat4 blade = glm::mat4(1.0f);
+                blade = glm::translate(blade, fanBasePos);
+
+                // rotate around center
+                blade = glm::rotate(blade, glm::radians(angle), glm::vec3(0, 1, 0));
+
+                // move outward
+                blade = glm::translate(blade, glm::vec3(0.0f, 0.0f, bladeLength * 0.5f));
+
+                // flatten + shape
+                blade = glm::scale(blade, glm::vec3(bladeWidth, 0.03f, bladeLength));
+
+                shader.setMat4("model", blade);
+                shader.setVec4("ourColour", 0.6f, 0.6f, 0.6f, 1.0f);
+                shader.setFloat("specularStrength", 0.3f);
+                shader.setFloat("shininess", 16.0f);
+
+                cubeMesh.draw();
+            }
         }
         shader.setBool("useTexture", false);
 
-        drawTree(shader, cubeMesh, wheelMesh, glm::vec3(0.0f, 0.0f, 0.0f));
+        drawTree(shader, cubeMesh, wheelMesh, glm::vec3(0.0f, 0.0f, 0.0f), barkTex, leavesTex);
 
         ImGui::Render();
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
@@ -1503,10 +1553,14 @@ bool checkStreetLightCollision(Car &car, vector<StreetLight> &perimeterLights)
 
     return false;
 }
-void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position)
+void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position, unsigned int barkTex, unsigned int leavesTex)
 {
-    shader.setVec4("ourColour", 0.15f, 0.1f, 0.05f, 1.0f);
-    shader.setFloat("specularStrength", 0.0f);
+    shader.setBool("useTexture", true);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, barkTex);
+
+    shader.setFloat("specularStrength", 0.0f); // Bark isn't shiny
     shader.setFloat("shininess", 2.0f);
 
     glm::mat4 trunk = glm::mat4(1.0f);
@@ -1516,8 +1570,8 @@ void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 positio
     shader.setMat4("model", trunk);
     wheelMesh.draw();
 
-    shader.setVec4("ourColour", 0.02f, 0.3f, 0.04f, 1.0f);
-    shader.setFloat("specularStrength", 0.1f);
+    glBindTexture(GL_TEXTURE_2D, leavesTex);
+    shader.setFloat("specularStrength", 0.05f); // Leaves have very little shine
 
     glm::mat4 canopy1 = glm::mat4(1.0f);
     canopy1 = glm::translate(canopy1, position + glm::vec3(0.0f, 3.5f, 0.0f));
@@ -1537,6 +1591,8 @@ void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 positio
     canopy3 = glm::scale(canopy3, glm::vec3(1.8f, 1.8f, 1.8f));
     shader.setMat4("model", canopy3);
     cubeMesh.draw();
+
+    shader.setBool("useTexture", false);
 }
 
 void generateCylinder(float radius, float width, int sectors,
