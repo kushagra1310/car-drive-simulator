@@ -47,7 +47,7 @@ Press the number keys to seamlessly switch between different cinematic views:
 * **`2` - Ground Cam:** A spectator view from the base of the selected building. (Use `Left/Right` arrows to pan your head).
 * **`3` - Light Cam:** A dynamic, swinging camera mounted to the streetlamp of the selected building.
 * **`4` - Heli Cam:** A high-angle helicopter chase camera tracking the car from above.
-* **`5` - Custom Cam (Default):** A static camera that you can manually position using the **ImGui "Camera Director" window** on your screen.
+* **`5` - Cinematic Cam:** A hovering camera that captures a cinematic view of the car as it navigates through tracks.
 
 ---
 

@@ -55,6 +55,8 @@ enum camera_mode
     CINEMATIC_CAM,
 
 };
+bool brakePressed;
+
 const char *vertexShaderSource = "#version 330 core\n"
                                  "layout (location = 0) in vec3 aPos;\n"
                                  "layout (location = 1) in vec3 aNormal;\n"
@@ -177,7 +179,11 @@ const char *fragmentShaderSource = "#version 330 core\n"
                                    "}\n"
                                    "void main() {\n"
                                    "    vec3 baseColor;\n"
-                                   "    if (useTexture) baseColor = texture(texture1, TexCoords).rgb;\n"
+                                   "    if (useTexture)\n"
+                                   "{\n"
+                                   "vec2 tiledUV = TexCoords * vec2(buildingScale.x * 0.5, buildingScale.y * 0.5);\n"
+                                   "baseColor = texture(texture1, tiledUV).rgb;\n"
+                                   "}\n"
                                    "    else baseColor = ourColour.rgb;\n"
                                    "    if (isRoad) {\n"
                                    "        float centerDist = abs(TexCoords.x - 0.5);\n"
@@ -553,9 +559,18 @@ public:
         shader.setMat4("model", hlRight);
         cubeMesh.draw();
 
-        shader.setBool("useEmission", false);
+        if (brakePressed)
+        {
+            shader.setVec3("emissionColor", 2.5f, 0.0f, 0.0f);
+        }
+        else
+        {
+            shader.setVec3("emissionColor", 0.6f, 0.0f, 0.0f);
+        }
+        shader.setFloat("specularStrength", 0.0f);
 
         shader.setVec4("ourColour", 1.0f, 0.1f, 0.1f, 1.0f);
+
         glm::mat4 tlLeft = glm::translate(model, glm::vec3(0.7f, 0.1f, -1.95f));
         tlLeft = glm::scale(tlLeft, glm::vec3(0.4f, 0.15f, 0.11f));
         shader.setMat4("model", tlLeft);
@@ -565,6 +580,7 @@ public:
         tlRight = glm::scale(tlRight, glm::vec3(0.4f, 0.15f, 0.11f));
         shader.setMat4("model", tlRight);
         cubeMesh.draw();
+        shader.setBool("useEmission", false);
 
         shader.setVec4("ourColour", 0.1f, 0.1f, 0.1f, 1.0f);
         glm::mat4 strut1 = glm::translate(model, glm::vec3(0.6f, 0.4f, -1.7f));
@@ -691,6 +707,7 @@ int main()
     }
 
     glfwMakeContextCurrent(window);
+    glfwSwapInterval(1);
     glfwSetFramebufferSizeCallback(window, framebuffer_size_callback);
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
@@ -1808,6 +1825,8 @@ void processInput(GLFWwindow *window, Car &car)
 
         if (glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS)
             car.speed += 0.001f;
+
+        brakePressed = glfwGetKey(window, GLFW_KEY_S) == GLFW_PRESS;
 
         if (abs(car.speed) < 0.0001f)
             car.speed = 0.0f;
