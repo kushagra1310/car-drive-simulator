@@ -861,7 +861,11 @@ int main()
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
 
-        ImGui::Text("Car Speed: %f", car.speed);
+        ImGui::Begin("Simulation Stats");
+        ImGui::Text("Car Speed: %f", -car.speed);
+        ImGui::Text("Day/Night: %s", (isNightMode)?"Night":"Day");
+        ImGui::Text("Headlights: %s", (headlightsOn)?"On":"Off");
+        ImGui::End();
         if (isNightMode)
             glClearColor(0.02f, 0.02f, 0.08f, 1.0f);
         else
@@ -880,11 +884,11 @@ int main()
         float deltaTime = currentFrameTime - lastFrameTime;
         lastFrameTime = currentFrameTime;
 
-        ImGui::Begin("Camera Director");
-        ImGui::SliderFloat("Camera X (L/R)", &camx, -30.0f, 30.0f);
-        ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 60.0f);
-        ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -50.0f, 50.0f);
-        ImGui::End();
+        // ImGui::Begin("Camera Director");
+        // ImGui::SliderFloat("Camera X (L/R)", &camx, -30.0f, 30.0f);
+        // ImGui::SliderFloat("Camera Y (Up/Dn)", &camy, -10.0f, 60.0f);
+        // ImGui::SliderFloat("Camera Z (Fwd/Back)", &camz, -50.0f, 50.0f);
+        // ImGui::End();
         glm::mat4 view = glm::mat4(1.0f);
         if (cur_camera_mode == CINEMATIC_CAM)
         {
