@@ -22,7 +22,9 @@ CameraView lookAt(const glm::vec3 &eye, const glm::vec3 &target, const glm::vec3
 
 CameraView skyCam()
 {
-    return lookAt(glm::vec3(0.0f, 60.0f, 0.625f), glm::vec3(0.0f));
+    // Straight down; world up is parallel to the view direction, so use -Z
+    // as the screen's up instead of nudging the eye off-axis.
+    return lookAt(glm::vec3(0.0f, 60.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
 }
 
 CameraView carCam(const Car &car)
@@ -34,7 +36,8 @@ CameraView carCam(const Car &car)
 CameraView groundCam(const GameState &s)
 {
     const Building &b = s.world.buildings[s.selectedBuilding];
-    glm::vec3 eye = b.position + b.inward() * 3.0f;
+    // Just in front of the building's road-facing wall.
+    glm::vec3 eye = b.position + b.inward() * (b.scale.z / 2.0f + 0.5f);
     eye.y = b.scale.y / 2.0f + 1.0f;
     glm::vec3 dir = rotateY(glm::normalize(-eye), s.groundCamYaw);
     return lookAt(eye, eye + dir);
