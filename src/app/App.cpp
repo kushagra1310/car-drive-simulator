@@ -73,6 +73,7 @@ void App::run()
 {
     GameState state(static_cast<unsigned int>(std::time(nullptr)));
     SceneRenderer renderer;
+    CameraRig cameraRig;
 
     float lastTime = static_cast<float>(glfwGetTime());
 
@@ -100,7 +101,7 @@ void App::run()
         }
         glViewport(0, 0, fbWidth, fbHeight);
 
-        const CameraView camera = computeCamera(state, time);
+        const CameraView camera = cameraRig.update(state, time, dt);
         const glm::mat4 projection = glm::perspective(
             glm::radians(cfg::CAMERA_FOV_DEGREES), static_cast<float>(fbWidth) / fbHeight,
             cfg::CAMERA_NEAR, cfg::CAMERA_FAR);

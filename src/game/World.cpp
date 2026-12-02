@@ -6,11 +6,50 @@
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <random>
 
 namespace
 {
+// Where the segment from + t * (to - from), t in [0, 1], first enters the
+// upright prism with footprint `box` (grown by `margin`) between heights
+// minY and maxY. Returns 1 if it never does or if `from` is already inside.
+float segmentEntry(const OrientedBox &box, float minY, float maxY,
+                   const glm::vec3 &from, const glm::vec3 &to, float margin)
+{
+    const glm::vec2 rel(from.x - box.center.x, from.z - box.center.y);
+    const glm::vec2 dir(to.x - from.x, to.z - from.z);
+
+    // Work in the box's frame, where it is an axis-aligned slab on each axis.
+    const float origin[3] = {glm::dot(rel, box.axisX), from.y, glm::dot(rel, box.axisZ)};
+    const float delta[3] = {glm::dot(dir, box.axisX), to.y - from.y, glm::dot(dir, box.axisZ)};
+    const float lo[3] = {-box.halfX - margin, minY - margin, -box.halfZ - margin};
+    const float hi[3] = {box.halfX + margin, maxY + margin, box.halfZ + margin};
+
+    float tEnter = -std::numeric_limits<float>::infinity();
+    float tExit = std::numeric_limits<float>::infinity();
+    for (int i = 0; i < 3; ++i)
+    {
+        if (std::abs(delta[i]) < 1e-6f)
+        {
+            if (origin[i] < lo[i] || origin[i] > hi[i])
+                return 1.0f; // parallel to this slab and outside it
+            continue;
+        }
+        float t1 = (lo[i] - origin[i]) / delta[i];
+        float t2 = (hi[i] - origin[i]) / delta[i];
+        if (t1 > t2)
+            std::swap(t1, t2);
+        tEnter = std::max(tEnter, t1);
+        tExit = std::min(tExit, t2);
+    }
+    if (tEnter > tExit || tEnter < 0.0f || tEnter > 1.0f)
+        return 1.0f;
+    return tEnter;
+}
+
 const glm::vec3 LIGHT_COLORS[] = {
     {1.0f, 0.8f, 0.6f}, // warm
     {0.6f, 0.8f, 1.0f}, // cool
@@ -160,4 +199,32 @@ bool World::collides(const Car &car) const
             return true;
     }
     return false;
+}
+
+float World::clearFraction(const glm::vec3 &from, const glm::vec3 &to, float margin) const
+{
+    float clear = 1.0f;
+    auto test = [&](const OrientedBox &box, float minY, float maxY) {
+        clear = std::min(clear, segmentEntry(box, minY, maxY, from, to, margin));
+    };
+
+    for (const Building &b : buildings)
+        test(b.footprint(), 0.0f, b.scale.y + cfg::ROOF_FITTINGS_HEIGHT);
+
+    // Boundary walls, long enough to close the corners.
+    const float halfT = cfg::WALL_THICKNESS / 2.0f;
+    const float halfX = (cfg::WORLD_MAX_X - cfg::WORLD_MIN_X) / 2.0f + halfT;
+    const float halfZ = (cfg::WORLD_MAX_Z - cfg::WORLD_MIN_Z) / 2.0f + halfT;
+    test(OrientedBox::axisAligned({cfg::WORLD_MIN_X, 0.0f, 0.0f}, halfT, halfZ), 0.0f, cfg::WALL_HEIGHT);
+    test(OrientedBox::axisAligned({cfg::WORLD_MAX_X, 0.0f, 0.0f}, halfT, halfZ), 0.0f, cfg::WALL_HEIGHT);
+    test(OrientedBox::axisAligned({0.0f, 0.0f, cfg::WORLD_MIN_Z}, halfX, halfT), 0.0f, cfg::WALL_HEIGHT);
+    test(OrientedBox::axisAligned({0.0f, 0.0f, cfg::WORLD_MAX_Z}, halfX, halfT), 0.0f, cfg::WALL_HEIGHT);
+
+    // Tree: trunk, then the wider canopy above it.
+    test(OrientedBox::axisAligned(cfg::TREE_POSITION, cfg::TREE_TRUNK_HALF, cfg::TREE_TRUNK_HALF),
+         0.0f, cfg::TREE_CANOPY_BASE);
+    test(OrientedBox::axisAligned(cfg::TREE_POSITION, cfg::TREE_CANOPY_HALF, cfg::TREE_CANOPY_HALF),
+         cfg::TREE_CANOPY_BASE, cfg::TREE_HEIGHT);
+
+    return clear;
 }

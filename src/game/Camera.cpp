@@ -1,6 +1,6 @@
 #include "game/Camera.h"
 
-#include "game/GameState.h"
+#include "game/Config.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -9,6 +9,22 @@
 namespace
 {
 constexpr glm::vec3 WORLD_UP(0.0f, 1.0f, 0.0f);
+
+// Chase cameras pivot on a point just above the car's roof.
+constexpr float PIVOT_HEIGHT = 1.0f;
+// How high a fully pulled-in chase camera rises, so it looks down past the
+// car instead of into the back of its cabin.
+constexpr float BOOM_LIFT = 2.5f;
+// Rate (1/s) at which a shortened boom extends again once it is clear.
+constexpr float BOOM_RETURN_RATE = 3.0f;
+
+// A chase camera before obstacles are taken into account.
+struct ChaseRig
+{
+    glm::vec3 pivot;  // point on the car the boom hangs from
+    glm::vec3 offset; // from the pivot to the camera at full length
+    glm::vec3 target; // where the camera looks
+};
 
 glm::vec3 rotateY(const glm::vec3 &v, float degrees)
 {
@@ -27,12 +43,17 @@ CameraView skyCam()
     return lookAt(glm::vec3(0.0f, 60.0f, 0.0f), glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f));
 }
 
-CameraView carCam(const Car &car)
+glm::vec3 chasePivot(const Car &car)
 {
-    // Chase camera: low behind the car, looking past it down the road.
+    return car.position + glm::vec3(0.0f, PIVOT_HEIGHT, 0.0f);
+}
+
+ChaseRig carCam(const Car &car)
+{
+    // Low behind the car, looking past it down the road.
     glm::vec3 eye = car.position - 5.5f * car.forward() + glm::vec3(0.0f, 1.8f, 0.0f);
     glm::vec3 target = car.position + 4.0f * car.forward() + glm::vec3(0.0f, 0.4f, 0.0f);
-    return lookAt(eye, target);
+    return {chasePivot(car), eye - chasePivot(car), target};
 }
 
 CameraView groundCam(const GameState &s)
@@ -55,11 +76,12 @@ CameraView lightCam(const GameState &s, float time)
     return lookAt(eye, eye + lamp.aim, up);
 }
 
-CameraView heliCam(const GameState &s)
+ChaseRig heliCam(const GameState &s)
 {
+    // High behind the car, swung around it by Left/Right.
     glm::vec3 behind = rotateY(-7.0f * s.car.forward(), s.heliCamYaw);
     glm::vec3 eye = s.car.position + glm::vec3(0.0f, 4.0f, 0.0f) + behind;
-    return lookAt(eye, s.car.position);
+    return {chasePivot(s.car), eye - chasePivot(s.car), s.car.position};
 }
 
 CameraView cinematicCam(const Car &car, float time)
@@ -88,17 +110,50 @@ const char *cameraModeName(CameraMode mode)
     return "Unknown";
 }
 
-CameraView computeCamera(const GameState &state, float time)
+CameraView CameraRig::update(const GameState &state, float time, float dt)
 {
+    // A freshly selected chase camera starts at whatever length fits,
+    // rather than easing out from the previous mode's.
+    if (state.cameraMode != m_mode)
+        m_snap = true;
+    m_mode = state.cameraMode;
+
     switch (state.cameraMode)
     {
     case CameraMode::Sky: return skyCam();
-    case CameraMode::Car: return carCam(state.car);
     case CameraMode::Ground: return groundCam(state);
     case CameraMode::Light: return lightCam(state, time);
-    case CameraMode::Heli: return heliCam(state);
+    case CameraMode::Car:
+    case CameraMode::Heli:
+    {
+        const ChaseRig rig = state.cameraMode == CameraMode::Car ? carCam(state.car) : heliCam(state);
+        return chase(state.world, rig.pivot, rig.offset, rig.target, dt);
+    }
     case CameraMode::Cinematic:
     case CameraMode::Count: break;
     }
     return cinematicCam(state.car, time);
+}
+
+CameraView CameraRig::chase(const World &world, const glm::vec3 &pivot, const glm::vec3 &offset,
+                            const glm::vec3 &target, float dt)
+{
+    const float clear = world.clearFraction(pivot, pivot + offset, cfg::CAMERA_CLEARANCE);
+
+    // Pull in at once, so scenery never comes between the camera and the
+    // car; let out gradually.
+    if (m_snap || clear <= m_boom)
+        m_boom = clear;
+    else
+        m_boom += (clear - m_boom) * (1.0f - std::exp(-BOOM_RETURN_RATE * dt));
+    m_snap = false;
+
+    glm::vec3 eye = pivot + offset * m_boom;
+
+    // The shorter the boom, the higher the camera, up to BOOM_LIFT. The
+    // climb is checked too, in case it would reach into the tree's canopy.
+    const glm::vec3 lift = WORLD_UP * (BOOM_LIFT * (1.0f - m_boom));
+    eye += lift * world.clearFraction(eye, eye + lift, cfg::CAMERA_CLEARANCE);
+
+    return lookAt(eye, target);
 }

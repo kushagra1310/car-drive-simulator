@@ -64,6 +64,12 @@ public:
     // True if the car overlaps a wall, building, tree trunk or lamp pole.
     bool collides(const Car &car) const;
 
+    // How much of the segment from `from` to `to` (0..1) is clear of solid
+    // scenery: buildings with their roof fittings, the boundary walls and the
+    // tree, each grown by `margin`. Obstacles that already contain `from` are
+    // ignored. Used to keep chase cameras out of the scenery.
+    float clearFraction(const glm::vec3 &from, const glm::vec3 &to, float margin) const;
+
     std::vector<Building> buildings;
     std::vector<StreetLight> perimeterLights;
 

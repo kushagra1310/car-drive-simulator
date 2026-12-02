@@ -17,6 +17,8 @@ inline constexpr float CAMERA_NEAR = 0.1f;
 // Must exceed the fog end distances in SceneRenderer so geometry is fully
 // fogged out before the far plane clips it.
 inline constexpr float CAMERA_FAR = 250.0f;
+// Closest a chase camera may get to buildings, walls and the tree.
+inline constexpr float CAMERA_CLEARANCE = 0.3f;
 
 // ---- World bounds (the walls stand on these lines) --------------------------
 inline constexpr float WORLD_MIN_X = -25.0f;
@@ -51,6 +53,8 @@ inline constexpr int NUM_BUILDINGS = 5;
 inline constexpr float BUILDING_GAP_DEGREES = 40.0f; // left free around +X for the connecting lane
 inline constexpr float BUILDING_TRACK_CLEARANCE = 0.3f;
 inline constexpr float FLOOR_HEIGHT = 4.0f;
+// Fan and lamp pole stand this far above the roof.
+inline constexpr float ROOF_FITTINGS_HEIGHT = 1.0f;
 
 // Roof-mounted lamp on each building
 inline constexpr float ROOF_POLE_HEIGHT = 1.0f;
@@ -72,6 +76,9 @@ inline constexpr int MAX_POINT_LIGHTS = 13;
 // ---- Tree in the infield ----------------------------------------------------
 inline constexpr glm::vec3 TREE_POSITION(0.0f, 0.0f, 0.0f);
 inline constexpr float TREE_TRUNK_HALF = 0.75f;
+inline constexpr float TREE_CANOPY_BASE = 2.5f; // height of the lowest leaves
+inline constexpr float TREE_CANOPY_HALF = 2.0f;
+inline constexpr float TREE_HEIGHT = 7.5f;
 
 // ---- Car ----------------------------------------------------------------------
 inline constexpr float CAR_HALF_WIDTH = 1.0f;

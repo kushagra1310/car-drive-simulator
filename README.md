@@ -50,6 +50,8 @@ A sleek, 3D driving simulation built from scratch using C++ and OpenGL. Drive a 
 * **`4` - Heli Cam:** A high-angle helicopter chase camera tracking the car from above. (Use `Left/Right` to swing it around the car.)
 * **`5` - Cinematic Cam:** A hovering camera that orbits the track while following the car. This is the default view.
 
+The Car Cam and Heli Cam never end up inside a building, wall or the tree: when scenery would block the view of the car they move in closer and higher, and ease back out once it is clear.
+
 ---
 
 ## Building and Running
@@ -86,7 +88,7 @@ src/
     Car             car state and driving model
     World           buildings, street lights, roof lamps, collision
     Collision       oriented-box separating-axis test
-    Camera          the six camera modes
+    Camera          the six camera modes; chase cameras avoid the scenery
     Input           keyboard handling
     Simulation      per-frame update and crash handling
   render/         OpenGL code
