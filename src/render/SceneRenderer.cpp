@@ -1,0 +1,426 @@
+#include "render/SceneRenderer.h"
+
+#include "game/Camera.h"
+#include "game/Config.h"
+#include "game/GameState.h"
+#include "render/Geometry.h"
+#include "render/Texture.h"
+
+#include <glad/glad.h>
+#include <glm/gtc/matrix_transform.hpp>
+
+#include <cmath>
+#include <string>
+
+namespace
+{
+constexpr glm::vec3 UP(0.0f, 1.0f, 0.0f);
+
+glm::mat4 translate(const glm::vec3 &t) { return glm::translate(glm::mat4(1.0f), t); }
+
+void bindTexture(unsigned int tex)
+{
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+}
+
+std::string pointLight(int i, const char *field)
+{
+    return "pointLights[" + std::to_string(i) + "]." + field;
+}
+
+std::string spotLight(int i, const char *field)
+{
+    return "spotLights[" + std::to_string(i) + "]." + field;
+}
+} // namespace
+
+SceneRenderer::SceneRenderer()
+    : m_shader("assets/shaders/scene.vert", "assets/shaders/scene.frag"),
+      m_cube(geometry::cuboid(1.0f, 1.0f, 1.0f)),
+      m_cylinder(geometry::cylinder(0.5f, 0.3f, 20)),
+      m_ground(geometry::groundPlane(cfg::GROUND_HALF_SIZE)),
+      m_ringTrack(geometry::ringTrack(cfg::RING_INNER_RADIUS, cfg::RING_OUTER_RADIUS, cfg::RING_SEGMENTS)),
+      m_outerTrack(geometry::roundedRectTrack(cfg::OUTER_HALF_WIDTH, cfg::OUTER_HALF_DEPTH, cfg::ROAD_WIDTH,
+                                              cfg::OUTER_CORNER_RADIUS, cfg::OUTER_CORNER_SEGMENTS)),
+      m_lane(geometry::straightRoad(cfg::RING_OUTER_RADIUS, cfg::OUTER_INNER_EDGE_X, cfg::ROAD_WIDTH))
+{
+    m_tex.brick = loadTexture("assets/textures/brick.jpg");
+    m_tex.wood = loadTexture("assets/textures/wood.jpg");
+    m_tex.glass = loadTexture("assets/textures/glass.jpg");
+    m_tex.grass = loadTexture("assets/textures/grass.jpg");
+    m_tex.asphalt = loadTexture("assets/textures/asphalt.jpg");
+    m_tex.leaves = loadTexture("assets/textures/leaves.jpg");
+    m_tex.bark = loadTexture("assets/textures/bark.jpg");
+
+    m_shader.use();
+    m_shader.setInt("texture1", 0);
+}
+
+// ---- helpers ----------------------------------------------------------------
+
+void SceneRenderer::setModel(const glm::mat4 &model) { m_shader.setMat4("model", model); }
+
+void SceneRenderer::setMaterial(const glm::vec3 &color, float specularStrength, float shininess)
+{
+    m_shader.setVec4("ourColour", glm::vec4(color, 1.0f));
+    m_shader.setFloat("specularStrength", specularStrength);
+    m_shader.setFloat("shininess", shininess);
+}
+
+void SceneRenderer::drawCube(const glm::mat4 &model)
+{
+    setModel(model);
+    m_cube.draw();
+}
+
+// ---- frame --------------------------------------------------------------------
+
+void SceneRenderer::render(const GameState &s, const CameraView &camera,
+                           const glm::mat4 &projection, float time)
+{
+    if (s.night)
+        glClearColor(0.02f, 0.02f, 0.08f, 1.0f);
+    else
+        glClearColor(0.5f, 0.7f, 0.9f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    m_shader.use();
+    setupFrame(s, camera, projection, time);
+
+    m_shader.setBool("useTexture", false);
+    m_shader.setBool("isRoad", false);
+    m_shader.setBool("isBuilding", false);
+    m_shader.setBool("useEmission", false);
+
+    drawRoofLamps(s, time);
+    drawPerimeterLamps(s);
+    drawGround();
+    drawCar(s.car);
+    drawRoads();
+    drawWalls();
+    drawBuildings(s);
+    drawRoofFans(s);
+    drawTree(cfg::TREE_POSITION);
+}
+
+void SceneRenderer::setupFrame(const GameState &s, const CameraView &camera,
+                               const glm::mat4 &projection, float time)
+{
+    m_shader.setMat4("view", camera.view);
+    m_shader.setMat4("projection", projection);
+    m_shader.setVec3("viewPos", camera.position);
+
+    m_shader.setBool("isNight", s.night);
+    m_shader.setVec3("fogColor", glm::vec3(0.05f, 0.08f, 0.15f));
+    m_shader.setFloat("fogNear", 15.0f);
+    m_shader.setFloat("fogFar", 150.0f);
+
+    // Sun / moon
+    m_shader.setVec3("dirLight.direction", -0.2f, -1.0f, -0.3f);
+    if (s.night)
+    {
+        m_shader.setVec3("dirLight.ambient", 0.01f, 0.01f, 0.02f);
+        m_shader.setVec3("dirLight.diffuse", 0.05f, 0.05f, 0.1f);
+        m_shader.setVec3("dirLight.specular", 0.05f, 0.05f, 0.1f);
+    }
+    else
+    {
+        m_shader.setVec3("dirLight.ambient", 0.3f, 0.3f, 0.3f);
+        m_shader.setVec3("dirLight.diffuse", 0.8f, 0.8f, 0.7f);
+        m_shader.setVec3("dirLight.specular", 0.2f, 0.2f, 0.2f);
+    }
+
+    // Street lights only shine at night.
+    const float intensity = s.night ? 1.0f : 0.0f;
+    int index = 0;
+    for (const Building &b : s.world.buildings)
+    {
+        if (index >= cfg::MAX_POINT_LIGHTS)
+            break;
+        const RoofLamp lamp = s.world.roofLamp(b, time);
+        m_shader.setVec3(pointLight(index, "position"), lamp.lightPos);
+        m_shader.setVec3(pointLight(index, "ambient"), 0.01f * b.lightColor * intensity);
+        m_shader.setVec3(pointLight(index, "diffuse"), 0.5f * b.lightColor * intensity);
+        m_shader.setVec3(pointLight(index, "specular"), glm::vec3(2.0f * intensity));
+        m_shader.setFloat(pointLight(index, "constant"), 1.0f);
+        m_shader.setFloat(pointLight(index, "linear"), 0.03f);
+        m_shader.setFloat(pointLight(index, "quadratic"), 0.01f);
+        ++index;
+    }
+    for (const StreetLight &pl : s.world.perimeterLights)
+    {
+        if (index >= cfg::MAX_POINT_LIGHTS)
+            break;
+        const glm::vec3 lightPos = glm::vec3(pl.position.x, cfg::PERIMETER_POLE_HEIGHT - 0.05f, pl.position.z) +
+                                   pl.direction * cfg::PERIMETER_ARM_LENGTH;
+        m_shader.setVec3(pointLight(index, "position"), lightPos);
+        m_shader.setVec3(pointLight(index, "ambient"), glm::vec3(0.01f) * intensity);
+        m_shader.setVec3(pointLight(index, "diffuse"), glm::vec3(1.0f, 0.9f, 0.6f) * intensity);
+        m_shader.setVec3(pointLight(index, "specular"), glm::vec3(1.0f) * intensity);
+        m_shader.setFloat(pointLight(index, "constant"), 1.0f);
+        m_shader.setFloat(pointLight(index, "linear"), 0.04f);
+        m_shader.setFloat(pointLight(index, "quadratic"), 0.012f);
+        ++index;
+    }
+    m_shader.setInt("numPointLights", index);
+
+    setupCarLights(s.car);
+}
+
+void SceneRenderer::setupCarLights(const Car &car)
+{
+    const glm::mat4 model = car.modelMatrix();
+    const glm::vec3 aim = glm::normalize(car.forward());
+    const glm::vec3 localPos[2] = {{0.7f, 0.1f, 1.95f}, {-0.7f, 0.1f, 1.95f}};
+    const glm::vec3 beam = car.headlightsOn ? glm::vec3(1.0f, 1.0f, 0.9f) * 2.0f : glm::vec3(0.0f);
+
+    for (int i = 0; i < 2; ++i)
+    {
+        m_shader.setVec3(spotLight(i, "position"), glm::vec3(model * glm::vec4(localPos[i], 1.0f)));
+        m_shader.setVec3(spotLight(i, "direction"), aim);
+        m_shader.setFloat(spotLight(i, "cutOff"), std::cos(glm::radians(15.0f)));
+        m_shader.setFloat(spotLight(i, "outerCutOff"), std::cos(glm::radians(25.0f)));
+        m_shader.setFloat(spotLight(i, "constant"), 1.0f);
+        m_shader.setFloat(spotLight(i, "linear"), 0.045f);
+        m_shader.setFloat(spotLight(i, "quadratic"), 0.0075f);
+        m_shader.setVec3(spotLight(i, "ambient"), glm::vec3(0.0f));
+        m_shader.setVec3(spotLight(i, "diffuse"), beam);
+        m_shader.setVec3(spotLight(i, "specular"), glm::vec3(1.0f));
+    }
+}
+
+// ---- static scenery -------------------------------------------------------------
+
+void SceneRenderer::drawGround()
+{
+    setModel(translate(glm::vec3(0.0f, -0.05f, 0.0f)));
+    setMaterial(glm::vec3(0.02f, 0.47f, 0.03f), 0.0f, 8.0f);
+    m_shader.setBool("useTexture", true);
+    bindTexture(m_tex.grass);
+    m_ground.draw();
+    m_shader.setBool("useTexture", false);
+}
+
+void SceneRenderer::drawRoads()
+{
+    setModel(glm::mat4(1.0f));
+    setMaterial(glm::vec3(0.1f, 0.1f, 0.12f), 0.2f, 4.0f);
+    m_shader.setBool("isRoad", true);
+    m_shader.setBool("useTexture", true);
+    bindTexture(m_tex.asphalt);
+    m_ringTrack.draw();
+    m_outerTrack.draw();
+    m_lane.draw();
+    m_shader.setBool("useTexture", false);
+    m_shader.setBool("isRoad", false);
+}
+
+void SceneRenderer::drawWalls()
+{
+    setMaterial(glm::vec3(0.6f), 0.2f, 16.0f);
+
+    const float h = cfg::WALL_HEIGHT;
+    const float t = cfg::WALL_THICKNESS;
+    const float lenX = cfg::WORLD_MAX_X - cfg::WORLD_MIN_X;
+    const float lenZ = cfg::WORLD_MAX_Z - cfg::WORLD_MIN_Z;
+
+    drawCube(glm::scale(translate({cfg::WORLD_MIN_X, h / 2, 0.0f}), {t, h, lenZ}));
+    drawCube(glm::scale(translate({cfg::WORLD_MAX_X, h / 2, 0.0f}), {t, h, lenZ}));
+    drawCube(glm::scale(translate({0.0f, h / 2, cfg::WORLD_MAX_Z}), {lenX, h, t}));
+    drawCube(glm::scale(translate({0.0f, h / 2, cfg::WORLD_MIN_Z}), {lenX, h, t}));
+}
+
+void SceneRenderer::drawBuildings(const GameState &s)
+{
+    m_shader.setBool("isBuilding", true);
+    m_shader.setBool("useTexture", true);
+
+    for (const Building &b : s.world.buildings)
+    {
+        glm::mat4 model = glm::rotate(translate(b.position), b.yaw(), UP);
+        model = glm::scale(model, b.scale);
+
+        setMaterial(b.color, 0.1f, 8.0f); // matte
+        m_shader.setVec3("buildingScale", b.scale);
+
+        switch (b.material)
+        {
+        case BuildingMaterial::Brick: bindTexture(m_tex.brick); break;
+        case BuildingMaterial::Wood: bindTexture(m_tex.wood); break;
+        case BuildingMaterial::Glass: bindTexture(m_tex.glass); break;
+        }
+        drawCube(model);
+    }
+
+    m_shader.setBool("isBuilding", false);
+    m_shader.setBool("useTexture", false);
+}
+
+void SceneRenderer::drawRoofFans(const GameState &s)
+{
+    const int bladeCount = 4;
+    const float bladeLength = 1.2f;
+    const float bladeWidth = 0.18f;
+
+    for (const Building &b : s.world.buildings)
+    {
+        glm::mat4 stand = glm::rotate(translate(b.position), b.yaw(), UP);
+        stand = glm::translate(stand, glm::vec3(0.0f, b.scale.y / 2.0f + 0.25f, 0.0f));
+        setMaterial(glm::vec3(0.3f), 0.1f, 8.0f);
+        drawCube(glm::scale(stand, glm::vec3(0.6f, 0.5f, 0.6f)));
+
+        const glm::vec3 hubPos = b.position + glm::vec3(0.0f, b.scale.y / 2.0f + 0.6f, 0.0f);
+        setMaterial(glm::vec3(0.3f), 0.5f, 32.0f);
+        drawCube(glm::scale(translate(hubPos), glm::vec3(0.25f, 0.15f, 0.25f)));
+
+        setMaterial(glm::vec3(0.6f), 0.3f, 16.0f);
+        for (int i = 0; i < bladeCount; ++i)
+        {
+            float angle = s.world.fanAngle * (50.0f + b.fanSpeed * 200.0f) + i * (360.0f / bladeCount);
+            glm::mat4 blade = glm::rotate(translate(hubPos), glm::radians(angle), UP);
+            blade = glm::translate(blade, glm::vec3(0.0f, 0.0f, bladeLength * 0.5f));
+            drawCube(glm::scale(blade, glm::vec3(bladeWidth, 0.03f, bladeLength)));
+        }
+    }
+}
+
+void SceneRenderer::drawRoofLamps(const GameState &s, float time)
+{
+    for (const Building &b : s.world.buildings)
+    {
+        const RoofLamp lamp = s.world.roofLamp(b, time);
+
+        setMaterial(glm::vec3(0.2f), 0.1f, 8.0f);
+        drawCube(glm::scale(translate(lamp.poleCenter), glm::vec3(0.08f, cfg::ROOF_POLE_HEIGHT, 0.08f)));
+
+        setMaterial(glm::vec3(0.25f), 0.1f, 8.0f);
+        glm::mat4 arm = glm::rotate(translate(lamp.armCenter), lamp.armYaw, UP);
+        drawCube(glm::scale(arm, glm::vec3(0.06f, 0.06f, cfg::ROOF_ARM_LENGTH)));
+
+        // Orient the lamp head along its aim direction.
+        const glm::vec3 right = glm::normalize(glm::cross(UP, lamp.aim));
+        const glm::vec3 up = glm::cross(lamp.aim, right);
+        glm::mat4 rot(1.0f);
+        rot[0] = glm::vec4(right, 0.0f);
+        rot[1] = glm::vec4(up, 0.0f);
+        rot[2] = glm::vec4(lamp.aim, 0.0f);
+
+        setMaterial(b.lightColor * 1.5f, 0.1f, 8.0f);
+        drawCube(glm::scale(translate(lamp.lightPos) * rot, glm::vec3(0.2f, 0.2f, 0.4f)));
+    }
+}
+
+void SceneRenderer::drawPerimeterLamps(const GameState &s)
+{
+    const float poleH = cfg::PERIMETER_POLE_HEIGHT;
+    const float armLen = cfg::PERIMETER_ARM_LENGTH;
+
+    for (const StreetLight &pl : s.world.perimeterLights)
+    {
+        const glm::vec3 poleCenter(pl.position.x, poleH / 2.0f, pl.position.z);
+
+        setMaterial(glm::vec3(0.2f), 0.1f, 8.0f);
+        drawCube(glm::scale(translate(poleCenter), glm::vec3(0.1f, poleH, 0.1f)));
+
+        setMaterial(glm::vec3(0.25f), 0.1f, 8.0f);
+        glm::vec3 armCenter = poleCenter + glm::vec3(0.0f, poleH / 2.0f, 0.0f) + pl.direction * (armLen / 2.0f);
+        glm::mat4 arm = glm::rotate(translate(armCenter), std::atan2(pl.direction.x, pl.direction.z), UP);
+        drawCube(glm::scale(arm, glm::vec3(0.07f, 0.07f, armLen)));
+
+        setMaterial(glm::vec3(1.0f, 0.95f, 0.7f), 0.1f, 8.0f);
+        glm::vec3 headPos = glm::vec3(pl.position.x, poleH - 0.05f, pl.position.z) + pl.direction * armLen;
+        drawCube(glm::scale(translate(headPos), glm::vec3(0.25f, 0.15f, 0.4f)));
+    }
+}
+
+void SceneRenderer::drawTree(const glm::vec3 &position)
+{
+    m_shader.setBool("useTexture", true);
+
+    bindTexture(m_tex.bark);
+    setMaterial(glm::vec3(1.0f), 0.0f, 2.0f);
+    glm::mat4 trunk = translate(position + glm::vec3(0.0f, 2.0f, 0.0f));
+    trunk = glm::rotate(trunk, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+    setModel(glm::scale(trunk, glm::vec3(1.5f, 1.5f, 14.0f)));
+    m_cylinder.draw();
+
+    bindTexture(m_tex.leaves);
+    setMaterial(glm::vec3(1.0f), 0.05f, 2.0f);
+    drawCube(glm::scale(translate(position + glm::vec3(0.0f, 3.5f, 0.0f)), glm::vec3(4.0f, 2.0f, 4.0f)));
+    glm::mat4 mid = glm::rotate(translate(position + glm::vec3(0.0f, 5.0f, 0.0f)), glm::radians(45.0f), UP);
+    drawCube(glm::scale(mid, glm::vec3(2.8f, 2.0f, 2.8f)));
+    drawCube(glm::scale(translate(position + glm::vec3(0.0f, 6.5f, 0.0f)), glm::vec3(1.8f)));
+
+    m_shader.setBool("useTexture", false);
+}
+
+// ---- car ----------------------------------------------------------------------------
+
+void SceneRenderer::drawCar(const Car &car)
+{
+    const glm::mat4 model = car.modelMatrix();
+    const glm::vec3 paint(0.6f, 0.05f, 0.05f);
+    auto part = [&](const glm::vec3 &offset, const glm::vec3 &size) {
+        drawCube(glm::scale(glm::translate(model, offset), size));
+    };
+
+    // Body and cabin
+    setMaterial(paint, 1.5f, 64.0f);
+    part({0.0f, 0.0f, 0.0f}, {2.0f, 0.5f, 4.0f});
+    setMaterial(glm::vec3(0.05f), 2.0f, 128.0f);
+    part({0.0f, 0.5f, -0.2f}, {1.6f, 0.45f, 2.0f});
+
+    // Headlights (front, local +Z)
+    m_shader.setBool("useEmission", true);
+    if (car.headlightsOn)
+    {
+        m_shader.setVec3("emissionColor", 1.5f, 1.5f, 1.2f);
+        m_shader.setFloat("specularStrength", 0.0f);
+    }
+    else
+    {
+        m_shader.setVec3("emissionColor", 0.0f, 0.0f, 0.0f);
+    }
+    part({0.7f, 0.1f, 1.95f}, {0.4f, 0.15f, 0.11f});
+    part({-0.7f, 0.1f, 1.95f}, {0.4f, 0.15f, 0.11f});
+
+    // Tail lights (rear), brighter while braking
+    m_shader.setVec3("emissionColor", car.braking ? glm::vec3(2.5f, 0.0f, 0.0f) : glm::vec3(0.6f, 0.0f, 0.0f));
+    setMaterial(glm::vec3(1.0f, 0.1f, 0.1f), 0.0f, 128.0f);
+    part({0.7f, 0.1f, -1.95f}, {0.4f, 0.15f, 0.11f});
+    part({-0.7f, 0.1f, -1.95f}, {0.4f, 0.15f, 0.11f});
+    m_shader.setBool("useEmission", false);
+
+    // Spoiler
+    setMaterial(glm::vec3(0.1f), 0.0f, 128.0f);
+    part({0.6f, 0.4f, -1.7f}, {0.05f, 0.3f, 0.1f});
+    part({-0.6f, 0.4f, -1.7f}, {0.05f, 0.3f, 0.1f});
+    setMaterial(paint, 0.0f, 128.0f);
+    part({0.0f, 0.55f, -1.8f}, {1.8f, 0.05f, 0.3f});
+
+    drawWheel(car, model, {0.85f, -0.2f, 1.2f});
+    drawWheel(car, model, {-0.85f, -0.2f, 1.2f});
+    drawWheel(car, model, {0.85f, -0.2f, -1.2f});
+    drawWheel(car, model, {-0.85f, -0.2f, -1.2f});
+}
+
+void SceneRenderer::drawWheel(const Car &car, const glm::mat4 &carModel, const glm::vec3 &offset)
+{
+    const glm::vec3 axleX(1.0f, 0.0f, 0.0f);
+
+    setMaterial(glm::vec3(0.05f), 0.1f, 4.0f);
+    glm::mat4 tire = glm::translate(carModel, offset);
+    tire = glm::rotate(tire, glm::radians(car.wheelRotation), axleX);
+    tire = glm::rotate(tire, glm::radians(90.0f), UP);
+    setModel(glm::scale(tire, glm::vec3(0.8f)));
+    m_cylinder.draw();
+
+    setMaterial(glm::vec3(0.7f), 2.0f, 64.0f);
+    const float rimOffset = (offset.x > 0) ? 0.01f : -0.01f;
+    glm::mat4 rim = glm::translate(carModel, offset + glm::vec3(rimOffset, 0.0f, 0.0f));
+    rim = glm::rotate(rim, glm::radians(car.wheelRotation), axleX);
+    rim = glm::rotate(rim, glm::radians(90.0f), UP);
+    setModel(glm::scale(rim, glm::vec3(0.4f, 0.82f, 0.4f)));
+    m_cylinder.draw();
+}

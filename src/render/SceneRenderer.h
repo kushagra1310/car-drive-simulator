@@ -1,0 +1,57 @@
+#pragma once
+
+#include "render/Mesh.h"
+#include "render/Shader.h"
+
+#include <glm/glm.hpp>
+
+struct GameState;
+struct CameraView;
+class Car;
+struct Building;
+struct StreetLight;
+
+// Owns every GPU resource of the scene and knows how to draw a GameState.
+class SceneRenderer
+{
+public:
+    SceneRenderer();
+
+    void render(const GameState &state, const CameraView &camera,
+                const glm::mat4 &projection, float time);
+
+private:
+    // Per-frame uniforms: camera, fog and every light source.
+    void setupFrame(const GameState &state, const CameraView &camera,
+                    const glm::mat4 &projection, float time);
+    void setupCarLights(const Car &car);
+
+    void drawGround();
+    void drawRoads();
+    void drawWalls();
+    void drawBuildings(const GameState &state);
+    void drawRoofFans(const GameState &state);
+    void drawRoofLamps(const GameState &state, float time);
+    void drawPerimeterLamps(const GameState &state);
+    void drawTree(const glm::vec3 &position);
+    void drawCar(const Car &car);
+    void drawWheel(const Car &car, const glm::mat4 &carModel, const glm::vec3 &offset);
+
+    void setModel(const glm::mat4 &model);
+    void setMaterial(const glm::vec3 &color, float specularStrength, float shininess);
+    void drawCube(const glm::mat4 &model);
+
+    Shader m_shader;
+
+    Mesh m_cube;
+    Mesh m_cylinder;
+    Mesh m_ground;
+    Mesh m_ringTrack;
+    Mesh m_outerTrack;
+    Mesh m_lane;
+
+    struct Textures
+    {
+        unsigned int brick, wood, glass, grass, asphalt, leaves, bark;
+    } m_tex;
+};
