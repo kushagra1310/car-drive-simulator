@@ -2,6 +2,7 @@
 
 #include "render/Mesh.h"
 #include "render/Shader.h"
+#include "render/Texture.h"
 
 #include <glm/glm.hpp>
 
@@ -53,6 +54,6 @@ private:
 
     struct Textures
     {
-        unsigned int brick, wood, glass, grass, asphalt, leaves, bark;
+        Texture brick, wood, glass, grass, asphalt, leaves, bark;
     } m_tex;
 };

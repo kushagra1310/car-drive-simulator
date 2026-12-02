@@ -4,7 +4,7 @@
 #include "game/Config.h"
 #include "game/GameState.h"
 #include "render/Geometry.h"
-#include "render/Texture.h"
+#include "core/Paths.h"
 
 #include <glad/glad.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -17,12 +17,6 @@ namespace
 constexpr glm::vec3 UP(0.0f, 1.0f, 0.0f);
 
 glm::mat4 translate(const glm::vec3 &t) { return glm::translate(glm::mat4(1.0f), t); }
-
-void bindTexture(unsigned int tex)
-{
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, tex);
-}
 
 // Sky and fog share one colour so distant ground melts into the sky.
 struct Atmosphere
@@ -48,7 +42,7 @@ std::string spotLight(int i, const char *field)
 } // namespace
 
 SceneRenderer::SceneRenderer()
-    : m_shader("assets/shaders/scene.vert", "assets/shaders/scene.frag"),
+    : m_shader(assetPath("shaders/scene.vert"), assetPath("shaders/scene.frag")),
       m_cube(geometry::cuboid(1.0f, 1.0f, 1.0f)),
       m_cylinder(geometry::cylinder(0.5f, 0.3f, 20)),
       m_ground(geometry::groundPlane(cfg::GROUND_HALF_SIZE)),
@@ -62,16 +56,12 @@ SceneRenderer::SceneRenderer()
       // lines across the junction mouths.
       m_lane(geometry::straightRoad(
           std::sqrt(cfg::RING_OUTER_RADIUS * cfg::RING_OUTER_RADIUS - 0.25f * cfg::ROAD_WIDTH * cfg::ROAD_WIDTH) - 0.1f,
-          cfg::OUTER_INNER_EDGE_X + 0.1f, cfg::ROAD_WIDTH))
+          cfg::OUTER_INNER_EDGE_X + 0.1f, cfg::ROAD_WIDTH)),
+      m_tex{Texture(assetPath("textures/brick.jpg")), Texture(assetPath("textures/wood.jpg")),
+            Texture(assetPath("textures/glass.jpg")), Texture(assetPath("textures/grass.jpg")),
+            Texture(assetPath("textures/asphalt.jpg")), Texture(assetPath("textures/leaves.jpg")),
+            Texture(assetPath("textures/bark.jpg"))}
 {
-    m_tex.brick = loadTexture("assets/textures/brick.jpg");
-    m_tex.wood = loadTexture("assets/textures/wood.jpg");
-    m_tex.glass = loadTexture("assets/textures/glass.jpg");
-    m_tex.grass = loadTexture("assets/textures/grass.jpg");
-    m_tex.asphalt = loadTexture("assets/textures/asphalt.jpg");
-    m_tex.leaves = loadTexture("assets/textures/leaves.jpg");
-    m_tex.bark = loadTexture("assets/textures/bark.jpg");
-
     m_shader.use();
     m_shader.setInt("texture1", 0);
     m_shader.setFloat("dashPeriod", cfg::ROAD_DASH_PERIOD);
@@ -230,7 +220,7 @@ void SceneRenderer::drawGround()
     setMaterial(glm::vec3(0.02f, 0.47f, 0.03f), 0.0f, 8.0f);
     m_shader.setBool("useTexture", true);
     m_shader.setVec2("uvScale", glm::vec2(0.5f)); // ground UVs are world units: one tile per 2 units
-    bindTexture(m_tex.grass);
+    m_tex.grass.bind();
     m_ground.draw();
     m_shader.setVec2("uvScale", glm::vec2(1.0f));
     m_shader.setBool("useTexture", false);
@@ -242,7 +232,7 @@ void SceneRenderer::drawRoads()
     setMaterial(glm::vec3(0.1f, 0.1f, 0.12f), 0.2f, 4.0f);
     m_shader.setBool("isRoad", true);
     m_shader.setBool("useTexture", true);
-    bindTexture(m_tex.asphalt);
+    m_tex.asphalt.bind();
     m_ringTrack.draw();
     m_outerTrack.draw();
     m_lane.draw();
@@ -282,9 +272,9 @@ void SceneRenderer::drawBuildings(const GameState &s)
 
         switch (b.material)
         {
-        case BuildingMaterial::Brick: bindTexture(m_tex.brick); break;
-        case BuildingMaterial::Wood: bindTexture(m_tex.wood); break;
-        case BuildingMaterial::Glass: bindTexture(m_tex.glass); break;
+        case BuildingMaterial::Brick: m_tex.brick.bind(); break;
+        case BuildingMaterial::Wood: m_tex.wood.bind(); break;
+        case BuildingMaterial::Glass: m_tex.glass.bind(); break;
         }
         drawCube(model);
     }
@@ -379,14 +369,14 @@ void SceneRenderer::drawTree(const glm::vec3 &position)
 {
     m_shader.setBool("useTexture", true);
 
-    bindTexture(m_tex.bark);
+    m_tex.bark.bind();
     setMaterial(glm::vec3(1.0f), 0.0f, 2.0f);
     glm::mat4 trunk = translate(position + glm::vec3(0.0f, 2.0f, 0.0f));
     trunk = glm::rotate(trunk, glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     setModel(glm::scale(trunk, glm::vec3(1.5f, 1.5f, 14.0f)));
     m_cylinder.draw();
 
-    bindTexture(m_tex.leaves);
+    m_tex.leaves.bind();
     setMaterial(glm::vec3(1.0f), 0.05f, 2.0f);
     drawCube(glm::scale(translate(position + glm::vec3(0.0f, 3.5f, 0.0f)), glm::vec3(4.0f, 2.0f, 4.0f)));
     glm::mat4 mid = glm::rotate(translate(position + glm::vec3(0.0f, 5.0f, 0.0f)), glm::radians(45.0f), UP);
