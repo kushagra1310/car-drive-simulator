@@ -1,2 +1,8 @@
-game
+# build output
+build/
+/game
 *.o
+*.d
+
+# runtime state written by Dear ImGui
+imgui.ini
