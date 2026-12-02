@@ -1,32 +1,29 @@
-#include <iostream>
+#include "render/Geometry.h"
+#include "render/Mesh.h"
+#include "render/Shader.h"
+#include "render/Texture.h"
+
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
-#include <glm/gtc/type_ptr.hpp>
-#include <cmath>
-#include <vector>
+
+#include "imgui.h"
+#include "imgui_impl_glfw.h"
+#include "imgui_impl_opengl3.h"
+
 #include <algorithm>
-#include "imgui/imgui.h"
-#include "imgui/imgui_impl_glfw.h"
-#include "imgui/imgui_impl_opengl3.h"
-#include <fstream>
+#include <cmath>
 #include <ctime>
-#include <unordered_map>
-#define STB_IMAGE_IMPLEMENTATION
-#include "stb_image.h"
+#include <iostream>
+#include <string>
+#include <vector>
 
 using namespace std;
 
 const unsigned int SCR_WIDTH = 800;
 const unsigned int SCR_HEIGHT = 800;
 
-struct Vertex
-{
-    glm::vec3 Position;
-    glm::vec3 Normal;
-    glm::vec2 TexCoords;
-};
 
 struct Building
 {
@@ -57,202 +54,6 @@ enum camera_mode
 };
 bool brakePressed;
 
-const char *vertexShaderSource = "#version 330 core\n"
-                                 "layout (location = 0) in vec3 aPos;\n"
-                                 "layout (location = 1) in vec3 aNormal;\n"
-                                 "layout (location = 2) in vec2 aTex;\n"
-                                 "uniform mat4 model;\n"
-                                 "uniform mat4 view;\n"
-                                 "uniform mat4 projection;\n"
-                                 "out vec3 FragPos;\n"
-                                 "out vec3 Normal;\n"
-                                 "out vec2 TexCoords;\n"
-                                 "void main()\n"
-                                 "{\n"
-                                 "FragPos = vec3(model * vec4(aPos, 1.0));\n"
-                                 "Normal = mat3(transpose(inverse(model))) * aNormal;\n"
-                                 "TexCoords = aTex;\n"
-                                 " gl_Position = projection * view * model * vec4(aPos, 1.0);\n"
-                                 "}\0";
-
-const char *fragmentShaderSource = "#version 330 core\n"
-                                   "out vec4 FragColor;\n"
-                                   "in vec3 FragPos;\n"
-                                   "in vec3 Normal;\n"
-                                   "in vec2 TexCoords;\n"
-
-                                   "uniform bool useTexture;\n"
-                                   "uniform sampler2D texture1;\n"
-                                   "uniform bool isRoad;\n"
-                                   "uniform vec4 ourColour;\n"
-                                   "uniform bool isBuilding;\n"
-                                   "uniform vec3 buildingScale;\n"
-                                   "uniform vec3 viewPos;\n"
-                                   "uniform float specularStrength;\n"
-                                   "uniform float shininess;\n"
-                                   "uniform vec3 emissionColor;\n"
-                                   "uniform bool useEmission;\n"
-
-                                   "struct DirLight {\n"
-                                   "    vec3 direction;\n"
-                                   "    vec3 ambient;\n"
-                                   "    vec3 diffuse;\n"
-                                   "    vec3 specular;\n"
-                                   "};\n"
-
-                                   "struct PointLight {\n"
-                                   "    vec3 position;\n"
-                                   "    vec3 ambient;\n"
-                                   "    vec3 diffuse;\n"
-                                   "    vec3 specular;\n"
-                                   "    float constant;\n"
-                                   "    float linear;\n"
-                                   "    float quadratic;\n"
-                                   "};\n"
-
-                                   "struct SpotLight {\n"
-                                   "    vec3 position;\n"
-                                   "    vec3 direction;\n"
-                                   "    float cutOff;\n"
-                                   "    float outerCutOff;\n"
-                                   "  \n"
-                                   "    float constant;\n"
-                                   "    float linear;\n"
-                                   "    float quadratic;\n"
-                                   "  \n"
-                                   "    vec3 ambient;\n"
-                                   "    vec3 diffuse;\n"
-                                   "    vec3 specular;\n"
-                                   "};\n"
-
-                                   "#define NR_POINT_LIGHTS 13\n"
-                                   "uniform DirLight dirLight;\n"
-                                   "uniform PointLight pointLights[NR_POINT_LIGHTS];\n"
-                                   "uniform int numPointLights;\n"
-                                   "uniform SpotLight spotLights[2];\n"
-                                   "uniform vec3 fogColor;\n"
-                                   "uniform float fogNear;\n"
-                                   "uniform float fogFar;\n"
-                                   "uniform bool isNight;\n"
-
-                                   "vec3 CalcDirLight(DirLight light, vec3 normal, vec3 viewDir, vec3 baseColor) {\n"
-                                   "    vec3 lightDir = normalize(-light.direction);\n"
-                                   "    float diff = max(dot(normal, lightDir), 0.0);\n"
-                                   "    diff = min(diff, 0.6);\n"
-                                   "    vec3 halfwayDir = normalize(lightDir + viewDir);\n"
-                                   "    float spec = pow(max(dot(normal, halfwayDir), 0.0), shininess);\n"
-                                   "    vec3 ambient = light.ambient * baseColor;\n"
-                                   "    vec3 diffuse = light.diffuse * diff * baseColor;\n"
-                                   "    vec3 specular = light.specular * spec * vec3(1.0);\n"
-                                   "    return (ambient + diffuse + (specular * specularStrength));\n"
-                                   "}\n"
-
-                                   "vec3 CalcPointLight(PointLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 baseColor) {\n"
-                                   "    vec3 lightDir = normalize(light.position - fragPos);\n"
-                                   "    float diff = max(dot(normal, lightDir), 0.0);\n"
-                                   "    vec3 reflectDir = reflect(-lightDir, normal);\n"
-                                   "    float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);\n"
-                                   "    float distance = length(light.position - fragPos);\n"
-                                   "    float attenuation = 1.0 / (light.constant + light.linear * distance + light.quadratic * (distance * distance));\n"
-                                   "    vec3 ambient = light.ambient * baseColor;\n"
-                                   "    vec3 diffuse = light.diffuse * diff * baseColor;\n"
-                                   "    vec3 specular = light.specular * spec * vec3(1.0);\n"
-                                   "    return (ambient + diffuse + (specular * specularStrength)) * attenuation;\n"
-                                   "}\n"
-                                   "vec3 CalcSpotLight(SpotLight light, vec3 normal, vec3 fragPos, vec3 viewDir, vec3 baseColor) {\n"
-                                   "    vec3 lightDir = normalize(light.position - fragPos);\n"
-                                   "    float diff = max(dot(normal, lightDir), 0.0);\n"
-                                   "    vec3 reflectDir = reflect(-lightDir, normal);\n"
-                                   "    float spec = pow(max(dot(viewDir, reflectDir), 0.0), shininess);\n"
-                                   "    float distance = length(light.position - fragPos);\n"
-                                   "    float attenuation = 1.0 / (light.constant + light.linear * distance + light.quadratic * (distance * distance));\n"
-                                   "    \n"
-                                   "    // spotlight intensity (soft edges)\n"
-                                   "    float theta = dot(lightDir, normalize(-light.direction)); \n"
-                                   "    float epsilon = light.cutOff - light.outerCutOff;\n"
-                                   "    float intensity = clamp((theta - light.outerCutOff) / epsilon, 0.0, 1.0);\n"
-                                   "    \n"
-                                   "    vec3 ambient = light.ambient * baseColor;\n"
-                                   "    vec3 diffuse = light.diffuse * diff * baseColor;\n"
-                                   "    vec3 specular = light.specular * spec * vec3(1.0);\n"
-                                   "    return (ambient + (diffuse + specular * specularStrength) * intensity) * attenuation;\n"
-                                   "}\n"
-                                   "void main() {\n"
-                                   "    vec3 baseColor;\n"
-                                   "    if (useTexture)\n"
-                                   "{\n"
-                                   "vec2 tiledUV = TexCoords * vec2(buildingScale.x * 0.5, buildingScale.y * 0.5);\n"
-                                   "baseColor = texture(texture1, tiledUV).rgb;\n"
-                                   "}\n"
-                                   "    else baseColor = ourColour.rgb;\n"
-                                   "    if (isRoad) {\n"
-                                   "        float centerDist = abs(TexCoords.x - 0.5);\n"
-                                   "        bool isDash = fract(TexCoords.y * 8.0) > 0.5;\n"
-                                   "        if (centerDist < 0.02 && isDash) {\n"
-                                   "            baseColor = vec3(0.9, 0.9, 0.9);\n"
-                                   "        }\n"
-                                   "        float edgeFade = smoothstep(0.0, 0.04, TexCoords.x) * smoothstep(0.0, 0.04, 1.0 - TexCoords.x);\n"
-                                   "        if (TexCoords.x < 0.04 || TexCoords.x > 0.96) {\n"
-                                   "            baseColor = mix(vec3(0.9, 0.9, 0.9), baseColor, edgeFade > 0.5 ? 1.0 : 0.0);\n"
-                                   "        }\n"
-                                   "    }\n"
-                                   "    vec3 norm = normalize(Normal);\n"
-                                   "    vec3 viewDir = normalize(viewPos - FragPos);\n"
-
-                                   "    vec3 result = CalcDirLight(dirLight, norm, viewDir, baseColor);\n"
-
-                                   "    for(int i = 0; i < min(numPointLights, NR_POINT_LIGHTS); i++)\n"
-                                   "        result += CalcPointLight(pointLights[i], norm, FragPos, viewDir, baseColor);\n"
-                                   "    for(int i = 0; i < 2; i++)\n"
-                                   "        result += CalcSpotLight(spotLights[i], norm, FragPos, viewDir, baseColor);\n"
-                                   "    if (isBuilding) {\n"
-                                   "        if (abs(norm.y) < 0.5) {\n"
-
-                                   "            if (TexCoords.x > 0.05 && TexCoords.x < 0.95 && TexCoords.y > 0.05 && TexCoords.y < 0.95) {\n"
-                                   "                float widthScale = abs(norm.z) > 0.5 ? buildingScale.x : buildingScale.z;\n"
-
-                                   "                vec2 gridUV = TexCoords * vec2(widthScale * 0.65, buildingScale.y * 0.25);\n"
-                                   "                vec2 grid = fract(gridUV);\n"
-                                   "                \n"
-
-                                   "                if (grid.x > 0.3 && grid.x < 0.7 && grid.y > 0.3 && grid.y < 0.7) {\n"
-                                   "                    float cellID = dot(floor(gridUV), vec2(12.9898, 78.233));\n"
-                                   "                    float rand = fract(sin(cellID + floor(FragPos.x + FragPos.z)) * 43758.5453);\n"
-                                   "                    \n"
-
-                                   "                    if (abs(grid.x - 0.5) < 0.04 || abs(grid.y - 0.5) < 0.04) {\n"
-                                   "                        result = vec3(0.05, 0.05, 0.05); // Dark frame color\n"
-                                   "                    } else if (isNight) {\n"
-                                   "                        // Nighttime behavior\n"
-                                   "                        if (rand > 0.5) {\n"
-                                   "                            result = vec3(1.0, 0.85, 0.5); // Warm interior light\n"
-                                   "                        } else {\n"
-                                   "                            result = vec3(0.03, 0.04, 0.06); // Dark, slightly blue night glass\n"
-                                   "                        }\n"
-                                   "                    } else {\n"
-                                   "                        // Daytime behavior\n"
-                                   "                        if (rand > 0.7) {\n"
-                                   "                            result = vec3(0.15, 0.15, 0.15); // Darker room or blinds drawn\n"
-                                   "                        } else {\n"
-                                   "                            result = vec3(0.3, 0.5, 0.75); // Light blue sky reflection\n"
-                                   "                        }\n"
-                                   "                    }\n"
-                                   "                }\n"
-                                   "            }\n"
-                                   "        }\n"
-                                   "    }\n"
-                                   "    float distance = length(viewPos - FragPos);\n"
-                                   "    float fogFactor = (fogFar - distance) / (fogFar - fogNear);\n"
-                                   "    fogFactor = clamp(fogFactor, 0.0, 1.0);\n"
-                                   "vec3 finalColor = result;\n"
-
-                                   "if (useEmission) {\n"
-                                   "   finalColor += emissionColor;\n"
-                                   "}\n"
-
-                                   "    FragColor = mix(vec4(fogColor, 1.0), vec4(finalColor, 1.0), fogFactor);\n"
-
-                                   "}\0";
 
 float camx = 0.0f, camy = 40.0f, camz = 10.0f;
 float trackinnerRadius = 6.0f;
@@ -288,174 +89,7 @@ vector<glm::vec3> lightColors = {
     {1.0f, 1.0f, 0.7f}  // soft white
 };
 
-class Shader
-{
-public:
-    unsigned int ID;
 
-    Shader(const char *vertexCode, const char *fragmentCode)
-    {
-        unsigned int vertex, fragment;
-
-        vertex = glCreateShader(GL_VERTEX_SHADER);
-        glShaderSource(vertex, 1, &vertexCode, NULL);
-        glCompileShader(vertex);
-        checkCompileErrors(vertex, "VERTEX");
-
-        fragment = glCreateShader(GL_FRAGMENT_SHADER);
-        glShaderSource(fragment, 1, &fragmentCode, NULL);
-        glCompileShader(fragment);
-        checkCompileErrors(fragment, "FRAGMENT");
-
-        ID = glCreateProgram();
-        glAttachShader(ID, vertex);
-        glAttachShader(ID, fragment);
-        glLinkProgram(ID);
-        checkCompileErrors(ID, "PROGRAM");
-
-        glDeleteShader(vertex);
-        glDeleteShader(fragment);
-    }
-
-    void use() const
-    {
-        glUseProgram(ID);
-    }
-
-    void setMat4(const std::string &name, const glm::mat4 &mat) const
-    {
-        glUniformMatrix4fv(getUniformLocation(name), 1, GL_FALSE, glm::value_ptr(mat));
-    }
-    void setVec4(const std::string &name, float x, float y, float z, float w) const
-    {
-        glUniform4f(getUniformLocation(name), x, y, z, w);
-    }
-    void setVec3(const std::string &name, float x, float y, float z) const
-    {
-        glUniform3f(getUniformLocation(name), x, y, z);
-    }
-
-    void setVec3(const std::string &name, const glm::vec3 &value) const
-    {
-        glUniform3fv(getUniformLocation(name), 1, &value[0]);
-    }
-    void setFloat(const std::string &name, float value) const
-    {
-        glUniform1f(getUniformLocation(name), value);
-    }
-    void setBool(const std::string &name, bool value) const
-    {
-        glUniform1i(getUniformLocation(name), value);
-    }
-    void setInt(const std::string &name, int value) const
-    {
-        glUniform1i(getUniformLocation(name), value);
-    }
-
-private:
-    mutable std::unordered_map<std::string, int> uniformLocationCache;
-
-    int getUniformLocation(const std::string &name) const
-    {
-        // Check if the location is already cached
-        if (uniformLocationCache.find(name) != uniformLocationCache.end())
-        {
-            return uniformLocationCache[name];
-        }
-
-        // If not cached, query OpenGL
-        int location = glGetUniformLocation(ID, name.c_str());
-
-        // Optional: It's good practice to warn if a uniform is missing or optimized away by the compiler
-        if (location == -1)
-        {
-            std::cout << "Warning: uniform '" << name << "' doesn't exist or is not used!" << std::endl;
-        }
-
-        // Store it in the cache for next time
-        uniformLocationCache[name] = location;
-        return location;
-    }
-
-    void checkCompileErrors(unsigned int shader, std::string type)
-    {
-        int success;
-        char infoLog[1024];
-        if (type != "PROGRAM")
-        {
-            glGetShaderiv(shader, GL_COMPILE_STATUS, &success);
-            if (!success)
-            {
-                glGetShaderInfoLog(shader, 1024, NULL, infoLog);
-                std::cout << "ERROR::SHADER_COMPILATION_ERROR of type: " << type << "\n"
-                          << infoLog << "\n";
-            }
-        }
-        else
-        {
-            glGetProgramiv(shader, GL_LINK_STATUS, &success);
-            if (!success)
-            {
-                glGetProgramInfoLog(shader, 1024, NULL, infoLog);
-                std::cout << "ERROR::PROGRAM_LINKING_ERROR of type: " << type << "\n"
-                          << infoLog << "\n";
-            }
-        }
-    }
-};
-
-class Mesh
-{
-public:
-    unsigned int VAO, VBO, EBO;
-    int indexCount;
-
-    Mesh(const vector<Vertex> &vertices, const vector<unsigned int> &indices)
-    {
-        indexCount = indices.size();
-
-        glGenVertexArrays(1, &VAO);
-        glGenBuffers(1, &VBO);
-        glGenBuffers(1, &EBO);
-
-        glBindVertexArray(VAO);
-
-        glBindBuffer(GL_ARRAY_BUFFER, VBO);
-        glBufferData(GL_ARRAY_BUFFER,
-                     vertices.size() * sizeof(Vertex),
-                     vertices.data(),
-                     GL_STATIC_DRAW);
-
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
-        glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-                     indices.size() * sizeof(unsigned int),
-                     indices.data(),
-                     GL_STATIC_DRAW);
-
-        // position
-        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE,
-                              sizeof(Vertex), (void *)0);
-        glEnableVertexAttribArray(0);
-
-        // normal
-        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE,
-                              sizeof(Vertex), (void *)offsetof(Vertex, Normal));
-        glEnableVertexAttribArray(1);
-
-        // texcoords
-        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE,
-                              sizeof(Vertex), (void *)offsetof(Vertex, TexCoords));
-        glEnableVertexAttribArray(2);
-
-        glBindVertexArray(0);
-    }
-
-    void draw() const
-    {
-        glBindVertexArray(VAO);
-        glDrawElements(GL_TRIANGLES, indexCount, GL_UNSIGNED_INT, 0);
-    }
-};
 
 class Car
 {
@@ -663,18 +297,9 @@ private:
 
 void framebuffer_size_callback(GLFWwindow *window, int width, int height);
 
-void generateCuboid(float width, float height, float depth,
-                    std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
-
-void generateCylinder(float radius, float width, int sectors,
-                      std::vector<Vertex> &vertices, std::vector<unsigned int> &indices);
-
-void generateTrack(float innerR, float outerR, int segments, vector<Vertex> &vertices,
-                   vector<unsigned int> &indices);
 
 void processInput(GLFWwindow *window, Car &car);
 
-unsigned int loadTexture(const char *path);
 
 bool checkWallCollision(Car &car);
 
@@ -686,8 +311,6 @@ bool checkStreetLightCollision(Car &car, vector<StreetLight> &perimeterLights);
 
 void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 position, unsigned int barkTex, unsigned int leavesTex);
 
-void generateConnectingLane(float startX, float endX, float width, vector<Vertex> &vertices, vector<unsigned int> &indices);
-void generateRoundedRectTrack(float hw, float hd, float roadWidth, float cornerRadius, int cornerSegments, vector<Vertex> &vertices, vector<unsigned int> &indices);
 
 int main()
 {
@@ -737,19 +360,11 @@ int main()
     glEnable(GL_DEPTH_TEST);
     glViewport(0, 0, SCR_WIDTH, SCR_HEIGHT);
 
-    Shader shader(vertexShaderSource, fragmentShaderSource);
+    Shader shader("assets/shaders/scene.vert", "assets/shaders/scene.frag");
     Car car(trackRadius);
 
-    vector<Vertex> cubeVertices;
-    vector<unsigned int> cubeIndices;
-    generateCuboid(1.0f, 1.0f, 1.0f, cubeVertices, cubeIndices);
-
-    Mesh cubeMesh(cubeVertices, cubeIndices);
-
-    vector<Vertex> cylV;
-    vector<unsigned int> cylI;
-    generateCylinder(0.5f, 0.3f, 20, cylV, cylI);
-    Mesh wheelMesh(cylV, cylI);
+    Mesh cubeMesh(geometry::cuboid(1.0f, 1.0f, 1.0f));
+    Mesh wheelMesh(geometry::cylinder(0.5f, 0.3f, 20));
 
     float outerRoadMargin = 2.0f;
     float outerRoadWidth = 4.0f;
@@ -760,15 +375,8 @@ int main()
 
     float outerInnerBound = outerHw - outerRoadWidth;
 
-    vector<Vertex> outerRectV;
-    vector<unsigned int> outerRectI;
-    generateRoundedRectTrack(outerHw, outerHd, outerRoadWidth, outerCornerRadius, 20, outerRectV, outerRectI);
-    Mesh outerTrackMesh(outerRectV, outerRectI);
-
-    vector<Vertex> laneV;
-    vector<unsigned int> laneI;
-    generateConnectingLane(trackouterRadius, outerInnerBound, outerRoadWidth, laneV, laneI);
-    Mesh laneMesh(laneV, laneI);
+    Mesh outerTrackMesh(geometry::roundedRectTrack(outerHw, outerHd, outerRoadWidth, outerCornerRadius, 20));
+    Mesh laneMesh(geometry::straightRoad(trackouterRadius, outerInnerBound, outerRoadWidth));
 
     float lightOffsetZ = outerHd + 0.5f;
     float lightOffsetX = outerHw + 0.5f;
@@ -790,24 +398,8 @@ int main()
         {{-lightOffsetX, 0.0f, spreadZ}, {1.0f, 0.0f, 0.0f}},
         {{-lightOffsetX, 0.0f, -spreadZ}, {1.0f, 0.0f, 0.0f}}};
 
-    vector<Vertex> trackV;
-    vector<unsigned int> trackI;
-
-    generateTrack(trackinnerRadius, trackouterRadius, 100, trackV, trackI);
-
-    Mesh trackMesh(trackV, trackI);
-
-    vector<Vertex> worldV;
-    vector<unsigned int> worldI;
-    float s = 300.0f;
-
-    worldV = {
-        {{-s, 0.0f, -s}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-        {{s, 0.0f, -s}, {0.0f, 1.0f, 0.0f}, {s, 0.0f}},
-        {{s, 0.0f, s}, {0.0f, 1.0f, 0.0f}, {s, s}},
-        {{-s, 0.0f, s}, {0.0f, 1.0f, 0.0f}, {0.0f, s}}};
-    worldI = {0, 1, 2, 0, 2, 3};
-    Mesh worldMesh(worldV, worldI);
+    Mesh trackMesh(geometry::ringTrack(trackinnerRadius, trackouterRadius, 100));
+    Mesh worldMesh(geometry::groundPlane(300.0f));
 
     vector<Building> buildings;
 
@@ -1042,7 +634,7 @@ int main()
         shader.use();
 
         glActiveTexture(GL_TEXTURE0);
-        glUniform1i(glGetUniformLocation(shader.ID, "texture1"), 0);
+        shader.setInt("texture1", 0);
 
         glm::mat4 identity = glm::mat4(1.0f);
         shader.setMat4("model", identity);
@@ -1362,56 +954,6 @@ void framebuffer_size_callback(GLFWwindow *window, int width, int height)
     glViewport(0, 0, width, height);
 }
 
-void generateCuboid(float width, float height, float depth,
-                    std::vector<Vertex> &vertices, std::vector<unsigned int> &indices)
-{
-    float w = width / 2.0f;
-    float h = height / 2.0f;
-    float d = depth / 2.0f;
-
-    // 24 Vertices: Position, Normal, TexCoord
-    vertices = {
-        // Front face (Z = d)
-        {{-w, -h, d}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
-        {{w, -h, d}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
-        {{w, h, d}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}},
-        {{-w, h, d}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
-        // Back face (Z = -d)
-        {{-w, -h, -d}, {0.0f, 0.0f, -1.0f}, {1.0f, 0.0f}},
-        {{-w, h, -d}, {0.0f, 0.0f, -1.0f}, {1.0f, 1.0f}},
-        {{w, h, -d}, {0.0f, 0.0f, -1.0f}, {0.0f, 1.0f}},
-        {{w, -h, -d}, {0.0f, 0.0f, -1.0f}, {0.0f, 0.0f}},
-        // Left face (X = -w)
-        {{-w, -h, -d}, {-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
-        {{-w, -h, d}, {-1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
-        {{-w, h, d}, {-1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
-        {{-w, h, -d}, {-1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
-        // Right face (X = w)
-        {{w, -h, -d}, {1.0f, 0.0f, 0.0f}, {1.0f, 0.0f}},
-        {{w, h, -d}, {1.0f, 0.0f, 0.0f}, {1.0f, 1.0f}},
-        {{w, h, d}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f}},
-        {{w, -h, d}, {1.0f, 0.0f, 0.0f}, {0.0f, 0.0f}},
-        // Top face (Y = h)
-        {{-w, h, -d}, {0.0f, 1.0f, 0.0f}, {0.0f, 1.0f}},
-        {{-w, h, d}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-        {{w, h, d}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}},
-        {{w, h, -d}, {0.0f, 1.0f, 0.0f}, {1.0f, 1.0f}},
-        // Bottom face (Y = -h)
-        {{-w, -h, -d}, {0.0f, -1.0f, 0.0f}, {0.0f, 0.0f}},
-        {{w, -h, -d}, {0.0f, -1.0f, 0.0f}, {1.0f, 0.0f}},
-        {{w, -h, d}, {0.0f, -1.0f, 0.0f}, {1.0f, 1.0f}},
-        {{-w, -h, d}, {0.0f, -1.0f, 0.0f}, {0.0f, 1.0f}},
-    };
-
-    indices = {
-        0, 1, 2, 0, 2, 3,       // Front
-        4, 5, 6, 4, 6, 7,       // Back
-        8, 9, 10, 8, 10, 11,    // Left
-        12, 13, 14, 12, 14, 15, // Right
-        16, 17, 18, 16, 18, 19, // Top
-        20, 21, 22, 20, 22, 23  // Bottom
-    };
-}
 
 bool checkWallCollision(Car &car)
 {
@@ -1616,210 +1158,6 @@ void drawTree(Shader &shader, Mesh &cubeMesh, Mesh &wheelMesh, glm::vec3 positio
     shader.setBool("useTexture", false);
 }
 
-void generateCylinder(float radius, float width, int sectors,
-                      std::vector<Vertex> &vertices, std::vector<unsigned int> &indices)
-{
-    float hw = width / 2.0f;
-    float sectorStep = 2 * M_PI / sectors;
-
-    // curved side
-    for (int i = 0; i <= sectors; ++i)
-    {
-        float sectorAngle = i * sectorStep;
-        float x = radius * cos(sectorAngle);
-        float y = radius * sin(sectorAngle);
-
-        glm::vec3 normal = glm::normalize(glm::vec3(x, y, 0.0f));
-
-        vertices.push_back({{x, y, hw}, normal, {(float)i / sectors, 1.0f}});
-        vertices.push_back({{x, y, -hw}, normal, {(float)i / sectors, 0.0f}});
-    }
-
-    for (int i = 0; i < sectors; ++i)
-    {
-        int k1 = i * 2;
-        int k2 = k1 + 1;
-        int k3 = k1 + 2;
-        int k4 = k1 + 3;
-
-        indices.push_back(k1);
-        indices.push_back(k2);
-        indices.push_back(k3);
-        indices.push_back(k2);
-        indices.push_back(k4);
-        indices.push_back(k3);
-    }
-
-    // top cap
-    int topCenterIdx = vertices.size();
-    vertices.push_back({{0.0f, 0.0f, hw}, {0.0f, 0.0f, 1.0f}, {0.5f, 0.5f}});
-
-    for (int i = 0; i <= sectors; ++i)
-    {
-        float sectorAngle = i * sectorStep;
-        float x = radius * cos(sectorAngle);
-        float y = radius * sin(sectorAngle);
-
-        float u = (x / radius) * 0.5f + 0.5f;
-        float v = (y / radius) * 0.5f + 0.5f;
-
-        vertices.push_back({{x, y, hw}, {0.0f, 0.0f, 1.0f}, {u, v}});
-    }
-
-    // triangle fan indices for the top cap (anti-clockwise)
-    for (int i = 0; i < sectors; ++i)
-    {
-        indices.push_back(topCenterIdx);
-        indices.push_back(topCenterIdx + i + 1);
-        indices.push_back(topCenterIdx + i + 2);
-    }
-
-    // bottom cap
-    int bottomCenterIdx = vertices.size();
-    // center vertex for the bottom cap
-    vertices.push_back({{0.0f, 0.0f, -hw}, {0.0f, 0.0f, -1.0f}, {0.5f, 0.5f}});
-
-    // perimeter vertices for the bottom cap
-    for (int i = 0; i <= sectors; ++i)
-    {
-        float sectorAngle = i * sectorStep;
-        float x = radius * cos(sectorAngle);
-        float y = radius * sin(sectorAngle);
-
-        float u = (x / radius) * 0.5f + 0.5f;
-        float v = (y / radius) * 0.5f + 0.5f;
-
-        vertices.push_back({{x, y, -hw}, {0.0f, 0.0f, -1.0f}, {u, v}});
-    }
-
-    // triangle fan indices for the bottom cap
-    // (i+2 comes before i+1 to reverse the winding order for the bottom)
-    for (int i = 0; i < sectors; ++i)
-    {
-        indices.push_back(bottomCenterIdx);
-        indices.push_back(bottomCenterIdx + i + 2);
-        indices.push_back(bottomCenterIdx + i + 1);
-    }
-}
-
-void generateRoundedRectTrack(float hw, float hd, float roadWidth, float cornerRadius, int cornerSegments, vector<Vertex> &vertices, vector<unsigned int> &indices)
-{
-    float cx = hw - cornerRadius;
-    float cz = hd - cornerRadius;
-    float innerR = cornerRadius - roadWidth;
-    float outerR = cornerRadius;
-
-    vector<glm::vec2> centers = {
-        {cx, cz}, {-cx, cz}, {-cx, -cz}, {cx, -cz}};
-    float startAngles[4] = {0.0f, (float)M_PI / 2.0f, (float)M_PI, 3.0f * (float)M_PI / 2.0f};
-
-    // Estimate total perimeter for UV normalisation
-    float straightLen = 2.0f * ((2.0f * cx) + (2.0f * cz));
-    float cornerLen = 2.0f * (float)M_PI * outerR; // full circle worth of corners
-    float totalLen = straightLen + cornerLen;
-
-    float uvY = 0.0f;
-    int totalVerts = 0;
-
-    for (int i = 0; i < 4; i++)
-    {
-        for (int j = 0; j <= cornerSegments; j++)
-        {
-            float t = (float)j / cornerSegments;
-            float angle = startAngles[i] + ((float)M_PI / 2.0f) * t;
-            float cosA = cos(angle);
-            float sinA = sin(angle);
-
-            float outX = centers[i].x + outerR * cosA;
-            float outZ = centers[i].y + outerR * sinA;
-            float inX = centers[i].x + innerR * cosA;
-            float inZ = centers[i].y + innerR * sinA;
-
-            float arcStep = ((float)M_PI / 2.0f) * outerR / cornerSegments;
-            if (j > 0)
-                uvY += arcStep / totalLen;
-
-            vertices.push_back({{outX, 0.0f, outZ}, {0.0f, 1.0f, 0.0f}, {1.0f, uvY}});
-            vertices.push_back({{inX, 0.0f, inZ}, {0.0f, 1.0f, 0.0f}, {0.0f, uvY}});
-            totalVerts++;
-        }
-
-        if (i == 0 || i == 2)
-            uvY += (2.0f * cx) / totalLen;
-        else
-            uvY += (2.0f * cz) / totalLen;
-    }
-
-    // --- FIX APPLIED HERE ---
-    // Push a duplicate of the very first vertices to close the UV seam cleanly
-    vertices.push_back({{centers[0].x + outerR * cos(0.0f), 0.0f, centers[0].y + outerR * sin(0.0f)}, {0.0f, 1.0f, 0.0f}, {1.0f, uvY}});
-    vertices.push_back({{centers[0].x + innerR * cos(0.0f), 0.0f, centers[0].y + innerR * sin(0.0f)}, {0.0f, 1.0f, 0.0f}, {0.0f, uvY}});
-    totalVerts++;
-
-    // Generate indices as a continuous strip without using modulo wrapping
-    for (int i = 0; i < totalVerts - 1; i++)
-    {
-        int k = i * 2;
-        int nextK = (i + 1) * 2;
-
-        indices.push_back(k);
-        indices.push_back(nextK);
-        indices.push_back(k + 1);
-        indices.push_back(nextK);
-        indices.push_back(nextK + 1);
-        indices.push_back(k + 1);
-    }
-}
-
-void generateConnectingLane(float startX, float endX, float width, vector<Vertex> &vertices, vector<unsigned int> &indices)
-{
-    float hz = width / 2.0f;
-    float len = endX - startX;
-    vertices = {
-        {{startX, 0.005f, -hz}, {0.0f, 1.0f, 0.0f}, {0.0f, 0.0f}},
-        {{endX, 0.005f, -hz}, {0.0f, 1.0f, 0.0f}, {0.0f, len / width}},
-        {{endX, 0.005f, hz}, {0.0f, 1.0f, 0.0f}, {1.0f, len / width}},
-        {{startX, 0.005f, hz}, {0.0f, 1.0f, 0.0f}, {1.0f, 0.0f}}};
-    indices = {0, 1, 2, 0, 2, 3};
-}
-
-void generateTrack(float innerR, float outerR, int segments,
-                   vector<Vertex> &vertices,
-                   vector<unsigned int> &indices)
-{
-    float step = 2 * M_PI / segments;
-
-    for (int i = 0; i <= segments; i++)
-    {
-        float angle = i * step;
-        float cosA = cos(angle);
-        float sinA = sin(angle);
-
-        // outer edge
-        vertices.push_back({{outerR * cosA, 0.0f, outerR * sinA},
-                            {0.0f, 1.0f, 0.0f},
-                            {1.0f, (float)i / segments}});
-
-        // inner edge
-        vertices.push_back({{innerR * cosA, 0.0f, innerR * sinA},
-                            {0.0f, 1.0f, 0.0f},
-                            {0.0f, (float)i / segments}});
-    }
-
-    // indices
-    for (int i = 0; i < segments; i++)
-    {
-        int k = i * 2;
-
-        indices.push_back(k);
-        indices.push_back(k + 1);
-        indices.push_back(k + 2);
-
-        indices.push_back(k + 1);
-        indices.push_back(k + 3);
-        indices.push_back(k + 2);
-    }
-}
 void processInput(GLFWwindow *window, Car &car)
 {
     if (!gameOver)
@@ -1926,43 +1264,3 @@ void processInput(GLFWwindow *window, Car &car)
     bLast = bNow;
 }
 
-unsigned int loadTexture(const char *path)
-{
-    unsigned int texture;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-
-    int width, height, nrChannels;
-    unsigned char *data = stbi_load(path, &width, &height, &nrChannels, 0);
-
-    if (!data)
-    {
-        cout << " Failed to load texture: " << path << endl;
-        return 0;
-    }
-
-    GLenum format;
-    if (nrChannels == 1)
-        format = GL_RED;
-    else if (nrChannels == 3)
-        format = GL_RGB;
-    else if (nrChannels == 4)
-        format = GL_RGBA;
-    else
-    {
-        cout << " Unknown channel count: " << nrChannels << endl;
-        stbi_image_free(data);
-        return 0;
-    }
-
-    glTexImage2D(GL_TEXTURE_2D, 0, format, width, height, 0, format, GL_UNSIGNED_BYTE, data);
-    glGenerateMipmap(GL_TEXTURE_2D);
-
-    stbi_image_free(data);
-    return texture;
-}
