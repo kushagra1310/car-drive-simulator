@@ -100,7 +100,8 @@ void App::run()
 
         const CameraView camera = computeCamera(state, time);
         const glm::mat4 projection = glm::perspective(
-            glm::radians(45.0f), static_cast<float>(fbWidth) / fbHeight, 0.1f, 100.0f);
+            glm::radians(cfg::CAMERA_FOV_DEGREES), static_cast<float>(fbWidth) / fbHeight,
+            cfg::CAMERA_NEAR, cfg::CAMERA_FAR);
 
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();

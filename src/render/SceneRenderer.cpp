@@ -24,6 +24,18 @@ void bindTexture(unsigned int tex)
     glBindTexture(GL_TEXTURE_2D, tex);
 }
 
+// Sky and fog share one colour so distant ground melts into the sky.
+struct Atmosphere
+{
+    glm::vec3 sky;
+    float fogNear;
+    float fogFar;
+};
+constexpr Atmosphere DAY{{0.5f, 0.7f, 0.9f}, 60.0f, 200.0f};
+constexpr Atmosphere NIGHT{{0.05f, 0.08f, 0.15f}, 15.0f, 150.0f};
+static_assert(DAY.fogFar < cfg::CAMERA_FAR && NIGHT.fogFar < cfg::CAMERA_FAR,
+              "fog must be opaque before the far clip plane");
+
 std::string pointLight(int i, const char *field)
 {
     return "pointLights[" + std::to_string(i) + "]." + field;
@@ -79,10 +91,8 @@ void SceneRenderer::drawCube(const glm::mat4 &model)
 void SceneRenderer::render(const GameState &s, const CameraView &camera,
                            const glm::mat4 &projection, float time)
 {
-    if (s.night)
-        glClearColor(0.02f, 0.02f, 0.08f, 1.0f);
-    else
-        glClearColor(0.5f, 0.7f, 0.9f, 1.0f);
+    const Atmosphere &atmo = s.night ? NIGHT : DAY;
+    glClearColor(atmo.sky.r, atmo.sky.g, atmo.sky.b, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     m_shader.use();
@@ -112,9 +122,10 @@ void SceneRenderer::setupFrame(const GameState &s, const CameraView &camera,
     m_shader.setVec3("viewPos", camera.position);
 
     m_shader.setBool("isNight", s.night);
-    m_shader.setVec3("fogColor", glm::vec3(0.05f, 0.08f, 0.15f));
-    m_shader.setFloat("fogNear", 15.0f);
-    m_shader.setFloat("fogFar", 150.0f);
+    const Atmosphere &atmo = s.night ? NIGHT : DAY;
+    m_shader.setVec3("fogColor", atmo.sky);
+    m_shader.setFloat("fogNear", atmo.fogNear);
+    m_shader.setFloat("fogFar", atmo.fogFar);
 
     // Sun / moon
     m_shader.setVec3("dirLight.direction", -0.2f, -1.0f, -0.3f);

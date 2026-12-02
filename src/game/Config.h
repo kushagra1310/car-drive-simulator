@@ -11,6 +11,13 @@ inline constexpr int WINDOW_WIDTH = 800;
 inline constexpr int WINDOW_HEIGHT = 800;
 inline constexpr const char *WINDOW_TITLE = "Car Drive Simulator";
 
+// ---- Camera projection --------------------------------------------------------
+inline constexpr float CAMERA_FOV_DEGREES = 45.0f;
+inline constexpr float CAMERA_NEAR = 0.1f;
+// Must exceed the fog end distances in SceneRenderer so geometry is fully
+// fogged out before the far plane clips it.
+inline constexpr float CAMERA_FAR = 250.0f;
+
 // ---- World bounds (the walls stand on these lines) --------------------------
 inline constexpr float WORLD_MIN_X = -25.0f;
 inline constexpr float WORLD_MAX_X = 25.0f;
