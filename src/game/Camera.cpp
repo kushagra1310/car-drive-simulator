@@ -29,8 +29,10 @@ CameraView skyCam()
 
 CameraView carCam(const Car &car)
 {
-    glm::vec3 eye = car.position + glm::vec3(0.0f, 2.0f, 0.0f);
-    return lookAt(eye, car.position + 5.0f * car.forward());
+    // Chase camera: low behind the car, looking past it down the road.
+    glm::vec3 eye = car.position - 5.5f * car.forward() + glm::vec3(0.0f, 1.8f, 0.0f);
+    glm::vec3 target = car.position + 4.0f * car.forward() + glm::vec3(0.0f, 0.4f, 0.0f);
+    return lookAt(eye, target);
 }
 
 CameraView groundCam(const GameState &s)
