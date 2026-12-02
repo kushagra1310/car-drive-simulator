@@ -717,13 +717,13 @@ int main()
     }
     glEnable(GL_MULTISAMPLE);
 
-    unsigned int brickTex = loadTexture("brick.jpg");
-    unsigned int woodTex = loadTexture("wood.jpg");
-    unsigned int glassTex = loadTexture("glass.jpg");
-    unsigned int grassTex = loadTexture("grass.jpg");
-    unsigned int asphaltTex = loadTexture("asphalt.jpg");
-    unsigned int leavesTex = loadTexture("leaves.jpg");
-    unsigned int barkTex = loadTexture("bark.jpg");
+    unsigned int brickTex = loadTexture("assets/textures/brick.jpg");
+    unsigned int woodTex = loadTexture("assets/textures/wood.jpg");
+    unsigned int glassTex = loadTexture("assets/textures/glass.jpg");
+    unsigned int grassTex = loadTexture("assets/textures/grass.jpg");
+    unsigned int asphaltTex = loadTexture("assets/textures/asphalt.jpg");
+    unsigned int leavesTex = loadTexture("assets/textures/leaves.jpg");
+    unsigned int barkTex = loadTexture("assets/textures/bark.jpg");
 
     // IMGUI INITIALIZATION
     IMGUI_CHECKVERSION();
