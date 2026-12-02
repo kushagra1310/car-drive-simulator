@@ -22,8 +22,9 @@ struct Building
     glm::vec3 color;
     glm::vec3 lightColor;
     BuildingMaterial material;
-    float fanSpeed;   // per-building multiplier for the roof fan
-    float lightPhase; // phase offset of the swinging roof lamp
+    float fanSpinFactor; // degrees of blade rotation per unit of global fan speed per second
+    float fanAngle;      // current blade angle, degrees in [0, 360)
+    float lightPhase;    // phase offset of the swinging roof lamp, radians
 
     // Unit vector in the ground plane from the building towards the origin.
     glm::vec3 inward() const;
@@ -66,8 +67,7 @@ public:
     std::vector<Building> buildings;
     std::vector<StreetLight> perimeterLights;
 
-    float fanAngle = 0.0f; // accumulated, degrees
-    float fanSpeed = 0.01f;
+    float fanSpeed = 0.01f; // global fan speed, adjusted with Up/Down
 
 private:
     void generateBuildings(unsigned int seed);

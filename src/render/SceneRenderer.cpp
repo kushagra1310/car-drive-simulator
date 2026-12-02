@@ -93,6 +93,13 @@ void SceneRenderer::setMaterial(const glm::vec3 &color, float specularStrength, 
     m_shader.setFloat("shininess", shininess);
 }
 
+void SceneRenderer::setLampGlow(bool night, const glm::vec3 &color)
+{
+    // A lamp that is lighting the scene should look lit itself.
+    m_shader.setBool("useEmission", night);
+    m_shader.setVec3("emissionColor", color);
+}
+
 void SceneRenderer::drawCube(const glm::mat4 &model)
 {
     setModel(model);
@@ -306,7 +313,7 @@ void SceneRenderer::drawRoofFans(const GameState &s)
         setMaterial(glm::vec3(0.6f), 0.3f, 16.0f);
         for (int i = 0; i < bladeCount; ++i)
         {
-            float angle = s.world.fanAngle * (50.0f + b.fanSpeed * 200.0f) + i * (360.0f / bladeCount);
+            float angle = b.fanAngle + i * (360.0f / bladeCount);
             glm::mat4 blade = glm::rotate(translate(hubPos), glm::radians(angle), UP);
             blade = glm::translate(blade, glm::vec3(0.0f, 0.0f, bladeLength * 0.5f));
             drawCube(glm::scale(blade, glm::vec3(bladeWidth, 0.03f, bladeLength)));
@@ -336,7 +343,9 @@ void SceneRenderer::drawRoofLamps(const GameState &s, float time)
         rot[2] = glm::vec4(lamp.aim, 0.0f);
 
         setMaterial(b.lightColor * 1.5f, 0.1f, 8.0f);
+        setLampGlow(s.night, b.lightColor);
         drawCube(glm::scale(translate(lamp.lightPos) * rot, glm::vec3(0.2f, 0.2f, 0.4f)));
+        m_shader.setBool("useEmission", false);
     }
 }
 
@@ -357,9 +366,12 @@ void SceneRenderer::drawPerimeterLamps(const GameState &s)
         glm::mat4 arm = glm::rotate(translate(armCenter), std::atan2(pl.direction.x, pl.direction.z), UP);
         drawCube(glm::scale(arm, glm::vec3(0.07f, 0.07f, armLen)));
 
-        setMaterial(glm::vec3(1.0f, 0.95f, 0.7f), 0.1f, 8.0f);
+        const glm::vec3 lampColor(1.0f, 0.95f, 0.7f);
+        setMaterial(lampColor, 0.1f, 8.0f);
+        setLampGlow(s.night, lampColor);
         glm::vec3 headPos = glm::vec3(pl.position.x, poleH - 0.05f, pl.position.z) + pl.direction * armLen;
         drawCube(glm::scale(translate(headPos), glm::vec3(0.25f, 0.15f, 0.4f)));
+        m_shader.setBool("useEmission", false);
     }
 }
 
@@ -436,20 +448,24 @@ void SceneRenderer::drawCar(const Car &car)
 
 void SceneRenderer::drawWheel(const Car &car, const glm::mat4 &carModel, const glm::vec3 &offset)
 {
-    const glm::vec3 axleX(1.0f, 0.0f, 0.0f);
+    // Spinning wheel frame: local X is the axle.
+    glm::mat4 wheel = glm::translate(carModel, offset);
+    wheel = glm::rotate(wheel, glm::radians(car.wheelRotation), glm::vec3(1.0f, 0.0f, 0.0f));
+    // The cylinder mesh's axis is Z; turn it onto the axle.
+    const glm::mat4 alongAxle = glm::rotate(wheel, glm::radians(90.0f), UP);
 
+    // Tyre: radius 0.4 (= cfg::CAR_WHEEL_RADIUS), width 0.24.
     setMaterial(glm::vec3(0.05f), 0.1f, 4.0f);
-    glm::mat4 tire = glm::translate(carModel, offset);
-    tire = glm::rotate(tire, glm::radians(car.wheelRotation), axleX);
-    tire = glm::rotate(tire, glm::radians(90.0f), UP);
-    setModel(glm::scale(tire, glm::vec3(0.8f)));
+    setModel(glm::scale(alongAxle, glm::vec3(0.8f)));
     m_cylinder.draw();
 
+    // Rim: radius 0.25, slightly wider than the tyre so it shows on both faces.
     setMaterial(glm::vec3(0.7f), 2.0f, 64.0f);
-    const float rimOffset = (offset.x > 0) ? 0.01f : -0.01f;
-    glm::mat4 rim = glm::translate(carModel, offset + glm::vec3(rimOffset, 0.0f, 0.0f));
-    rim = glm::rotate(rim, glm::radians(car.wheelRotation), axleX);
-    rim = glm::rotate(rim, glm::radians(90.0f), UP);
-    setModel(glm::scale(rim, glm::vec3(0.4f, 0.82f, 0.4f)));
+    setModel(glm::scale(alongAxle, glm::vec3(0.5f, 0.5f, 0.87f)));
     m_cylinder.draw();
+
+    // Two crossed spokes standing proud of the rim make the spin visible.
+    setMaterial(glm::vec3(0.15f), 0.5f, 32.0f);
+    drawCube(glm::scale(wheel, glm::vec3(0.27f, 0.06f, 0.44f)));
+    drawCube(glm::scale(wheel, glm::vec3(0.27f, 0.44f, 0.06f)));
 }

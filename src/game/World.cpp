@@ -70,8 +70,10 @@ void World::generateBuildings(unsigned int seed)
         b.material = static_cast<BuildingMaterial>(randInt(0, 2));
         b.color = glm::vec3(rand01(), rand01(), rand01());
         b.lightColor = LIGHT_COLORS[randInt(0, 2)];
-        b.fanSpeed = 0.01f + randInt(0, 99) / 10000.0f;
-        b.lightPhase = static_cast<float>(randInt(0, 359));
+        // Each fan spins at a slightly different rate (same range as before).
+        b.fanSpinFactor = 100.0f * (50.0f + 200.0f * (0.01f + randInt(0, 99) / 10000.0f));
+        b.fanAngle = 0.0f;
+        b.lightPhase = rand01() * glm::two_pi<float>();
 
         buildings.push_back(b);
     }
@@ -102,7 +104,10 @@ void World::placePerimeterLights()
 
 void World::update(float dt)
 {
-    fanAngle += dt * fanSpeed * 100.0f;
+    // Integrate each fan separately and wrap, instead of multiplying an
+    // ever-growing global angle (which loses float precision over time).
+    for (Building &b : buildings)
+        b.fanAngle = std::fmod(b.fanAngle + dt * fanSpeed * b.fanSpinFactor, 360.0f);
 }
 
 RoofLamp World::roofLamp(const Building &b, float time) const

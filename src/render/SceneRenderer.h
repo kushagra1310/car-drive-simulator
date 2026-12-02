@@ -39,6 +39,7 @@ private:
 
     void setModel(const glm::mat4 &model);
     void setMaterial(const glm::vec3 &color, float specularStrength, float shininess);
+    void setLampGlow(bool night, const glm::vec3 &color);
     void drawCube(const glm::mat4 &model);
 
     Shader m_shader;
