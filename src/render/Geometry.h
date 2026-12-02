@@ -12,14 +12,20 @@ MeshData cuboid(float width, float height, float depth);
 // Capped cylinder whose axis runs along Z.
 MeshData cylinder(float radius, float width, int sectors);
 
+// Road UV convention shared by every road mesh:
+//   U runs across the road, 0 at one edge and 1 at the other.
+//   V is distance along the centre line measured in road widths, so the
+//   texture and lane markings have the same scale on every road.
+// For closed loops, V is stretched very slightly so the loop length is a
+// whole number of `vPeriod` (the dash period) and markings meet at the seam.
+
 // Flat annulus in the XZ plane (the inner circular track).
-// U runs 0 (inner edge) -> 1 (outer edge), V runs along the track.
-MeshData ringTrack(float innerRadius, float outerRadius, int segments);
+MeshData ringTrack(float innerRadius, float outerRadius, int segments, float vPeriod);
 
 // Flat rounded-rectangle loop in the XZ plane. halfWidth/halfDepth are the
-// outer edge's half extents. U/V as for ringTrack.
+// outer edge's half extents.
 MeshData roundedRectTrack(float halfWidth, float halfDepth, float roadWidth,
-                          float cornerRadius, int cornerSegments);
+                          float cornerRadius, int cornerSegments, float vPeriod);
 
 // Straight road along +X from startX to endX, centred on Z = 0.
 MeshData straightRoad(float startX, float endX, float width);

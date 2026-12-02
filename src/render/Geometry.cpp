@@ -2,6 +2,7 @@
 
 #include <glm/gtc/constants.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 namespace geometry
@@ -20,6 +21,12 @@ void appendStripIndices(std::vector<unsigned int> &indices, unsigned int base, i
         unsigned int next = k + 2;
         indices.insert(indices.end(), {k, next, k + 1, next, next + 1, k + 1});
     }
+}
+// Factor applied to V so a loop of `lengthInWidths` holds whole periods.
+float loopVScale(float lengthInWidths, float period)
+{
+    float periods = std::max(1.0f, std::round(lengthInWidths / period));
+    return periods * period / lengthInWidths;
 }
 } // namespace
 
@@ -117,15 +124,19 @@ MeshData cylinder(float radius, float width, int sectors)
     return m;
 }
 
-MeshData ringTrack(float innerRadius, float outerRadius, int segments)
+MeshData ringTrack(float innerRadius, float outerRadius, int segments, float vPeriod)
 {
     MeshData m;
     const float step = 2.0f * PI / segments;
+    const float width = outerRadius - innerRadius;
+    const float centreRadius = (innerRadius + outerRadius) / 2.0f;
+    const float loopV = 2.0f * PI * centreRadius / width;
+    const float vScale = loopVScale(loopV, vPeriod);
     for (int i = 0; i <= segments; ++i)
     {
         float a = i * step;
         float c = std::cos(a), s = std::sin(a);
-        float v = (float)i / segments;
+        float v = loopV * vScale * i / segments;
         m.vertices.push_back({{outerRadius * c, 0.0f, outerRadius * s}, UP, {1.0f, v}});
         m.vertices.push_back({{innerRadius * c, 0.0f, innerRadius * s}, UP, {0.0f, v}});
     }
@@ -134,7 +145,7 @@ MeshData ringTrack(float innerRadius, float outerRadius, int segments)
 }
 
 MeshData roundedRectTrack(float halfWidth, float halfDepth, float roadWidth,
-                          float cornerRadius, int cornerSegments)
+                          float cornerRadius, int cornerSegments, float vPeriod)
 {
     MeshData m;
     const float cx = halfWidth - cornerRadius;
@@ -145,10 +156,11 @@ MeshData roundedRectTrack(float halfWidth, float halfDepth, float roadWidth,
     const glm::vec2 centers[4] = {{cx, cz}, {-cx, cz}, {-cx, -cz}, {cx, -cz}};
     const float startAngles[4] = {0.0f, PI / 2.0f, PI, 3.0f * PI / 2.0f};
 
-    const float straightLen = 2.0f * (2.0f * cx + 2.0f * cz);
-    const float cornerLen = 2.0f * PI * outerR;
-    const float totalLen = straightLen + cornerLen;
-    const float arcStep = (PI / 2.0f) * outerR / cornerSegments;
+    // Lengths along the centre line, converted to road widths.
+    const float centreR = cornerRadius - roadWidth / 2.0f;
+    const float loopV = (2.0f * (2.0f * cx + 2.0f * cz) + 2.0f * PI * centreR) / roadWidth;
+    const float vScale = loopVScale(loopV, vPeriod) / roadWidth;
+    const float arcStep = (PI / 2.0f) * centreR / cornerSegments * vScale;
 
     float v = 0.0f;
     int pairs = 0;
@@ -159,12 +171,12 @@ MeshData roundedRectTrack(float halfWidth, float halfDepth, float roadWidth,
             float a = startAngles[i] + (PI / 2.0f) * ((float)j / cornerSegments);
             float c = std::cos(a), s = std::sin(a);
             if (j > 0)
-                v += arcStep / totalLen;
+                v += arcStep;
             m.vertices.push_back({{centers[i].x + outerR * c, 0.0f, centers[i].y + outerR * s}, UP, {1.0f, v}});
             m.vertices.push_back({{centers[i].x + innerR * c, 0.0f, centers[i].y + innerR * s}, UP, {0.0f, v}});
             ++pairs;
         }
-        v += ((i % 2 == 0) ? 2.0f * cx : 2.0f * cz) / totalLen;
+        v += ((i % 2 == 0) ? 2.0f * cx : 2.0f * cz) * vScale;
     }
     // Duplicate the first pair with the final V so the loop closes without a UV seam.
     m.vertices.push_back({{centers[0].x + outerR, 0.0f, centers[0].y}, UP, {1.0f, v}});

@@ -29,6 +29,8 @@ inline constexpr float GROUND_HALF_SIZE = 300.0f;
 
 // ---- Roads ------------------------------------------------------------------
 inline constexpr float ROAD_WIDTH = 4.0f;
+// Centre-line dash period in road widths (dash + gap = 6 world units).
+inline constexpr float ROAD_DASH_PERIOD = 1.5f;
 
 // Inner circular track
 inline constexpr float RING_INNER_RADIUS = 6.0f;

@@ -52,10 +52,17 @@ SceneRenderer::SceneRenderer()
       m_cube(geometry::cuboid(1.0f, 1.0f, 1.0f)),
       m_cylinder(geometry::cylinder(0.5f, 0.3f, 20)),
       m_ground(geometry::groundPlane(cfg::GROUND_HALF_SIZE)),
-      m_ringTrack(geometry::ringTrack(cfg::RING_INNER_RADIUS, cfg::RING_OUTER_RADIUS, cfg::RING_SEGMENTS)),
+      m_ringTrack(geometry::ringTrack(cfg::RING_INNER_RADIUS, cfg::RING_OUTER_RADIUS, cfg::RING_SEGMENTS,
+                                      cfg::ROAD_DASH_PERIOD)),
       m_outerTrack(geometry::roundedRectTrack(cfg::OUTER_HALF_WIDTH, cfg::OUTER_HALF_DEPTH, cfg::ROAD_WIDTH,
-                                              cfg::OUTER_CORNER_RADIUS, cfg::OUTER_CORNER_SEGMENTS)),
-      m_lane(geometry::straightRoad(cfg::RING_OUTER_RADIUS, cfg::OUTER_INNER_EDGE_X, cfg::ROAD_WIDTH))
+                                              cfg::OUTER_CORNER_RADIUS, cfg::OUTER_CORNER_SEGMENTS,
+                                              cfg::ROAD_DASH_PERIOD)),
+      // The lane starts where its edges meet the ring's curved outer edge (no
+      // grass gap) and overlaps both roads slightly so it covers their edge
+      // lines across the junction mouths.
+      m_lane(geometry::straightRoad(
+          std::sqrt(cfg::RING_OUTER_RADIUS * cfg::RING_OUTER_RADIUS - 0.25f * cfg::ROAD_WIDTH * cfg::ROAD_WIDTH) - 0.1f,
+          cfg::OUTER_INNER_EDGE_X + 0.1f, cfg::ROAD_WIDTH))
 {
     m_tex.brick = loadTexture("assets/textures/brick.jpg");
     m_tex.wood = loadTexture("assets/textures/wood.jpg");
@@ -67,11 +74,17 @@ SceneRenderer::SceneRenderer()
 
     m_shader.use();
     m_shader.setInt("texture1", 0);
+    m_shader.setFloat("dashPeriod", cfg::ROAD_DASH_PERIOD);
 }
 
 // ---- helpers ----------------------------------------------------------------
 
-void SceneRenderer::setModel(const glm::mat4 &model) { m_shader.setMat4("model", model); }
+void SceneRenderer::setModel(const glm::mat4 &model)
+{
+    m_shader.setMat4("model", model);
+    // Inverse-transpose keeps normals perpendicular under non-uniform scale.
+    m_shader.setMat3("normalMatrix", glm::transpose(glm::inverse(glm::mat3(model))));
+}
 
 void SceneRenderer::setMaterial(const glm::vec3 &color, float specularStrength, float shininess)
 {
@@ -102,6 +115,7 @@ void SceneRenderer::render(const GameState &s, const CameraView &camera,
     m_shader.setBool("isRoad", false);
     m_shader.setBool("isBuilding", false);
     m_shader.setBool("useEmission", false);
+    m_shader.setVec2("uvScale", glm::vec2(1.0f));
 
     drawRoofLamps(s, time);
     drawPerimeterLamps(s);
@@ -208,8 +222,10 @@ void SceneRenderer::drawGround()
     setModel(translate(glm::vec3(0.0f, -0.05f, 0.0f)));
     setMaterial(glm::vec3(0.02f, 0.47f, 0.03f), 0.0f, 8.0f);
     m_shader.setBool("useTexture", true);
+    m_shader.setVec2("uvScale", glm::vec2(0.5f)); // ground UVs are world units: one tile per 2 units
     bindTexture(m_tex.grass);
     m_ground.draw();
+    m_shader.setVec2("uvScale", glm::vec2(1.0f));
     m_shader.setBool("useTexture", false);
 }
 
@@ -247,13 +263,15 @@ void SceneRenderer::drawBuildings(const GameState &s)
     m_shader.setBool("isBuilding", true);
     m_shader.setBool("useTexture", true);
 
-    for (const Building &b : s.world.buildings)
+    for (size_t i = 0; i < s.world.buildings.size(); ++i)
     {
+        const Building &b = s.world.buildings[i];
         glm::mat4 model = glm::rotate(translate(b.position), b.yaw(), UP);
         model = glm::scale(model, b.scale);
 
         setMaterial(b.color, 0.1f, 8.0f); // matte
         m_shader.setVec3("buildingScale", b.scale);
+        m_shader.setFloat("buildingSeed", static_cast<float>(i));
 
         switch (b.material)
         {
