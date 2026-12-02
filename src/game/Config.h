@@ -75,6 +75,21 @@ inline constexpr float TREE_TRUNK_HALF = 0.75f;
 inline constexpr float CAR_HALF_WIDTH = 1.0f;
 inline constexpr float CAR_HALF_LENGTH = 2.0f;
 inline constexpr float CAR_RIDE_HEIGHT = 0.6f;
+inline constexpr float CAR_WHEEL_RADIUS = 0.4f;
+
+// Driving model. Values are per second; they reproduce the original
+// per-frame tuning at 60 fps.
+inline constexpr float CAR_ACCELERATION = 3.6f;      // units/s^2 (W or S held)
+inline constexpr float CAR_DRAG = 0.30f;             // exponential decay rate, 1/s
+inline constexpr float CAR_MAX_FORWARD_SPEED = 12.0f; // units/s
+inline constexpr float CAR_MAX_REVERSE_SPEED = 6.0f;  // units/s
+inline constexpr float CAR_STOP_SPEED = 0.01f;       // snap to rest below this
+inline constexpr float CAR_TURN_RATE = 1.2f;         // rad/s at or above CAR_FULL_STEER_SPEED
+inline constexpr float CAR_FULL_STEER_SPEED = 3.0f;  // units/s
+
+// Longest simulation step; protects against huge jumps after a stall
+// (window drag, breakpoint) that would tunnel the car through walls.
+inline constexpr float MAX_FRAME_TIME = 0.05f;
 
 // Slack added to separating-axis tests so touching is not a crash.
 inline constexpr float COLLISION_EPSILON = 0.01f;

@@ -16,6 +16,7 @@
 #include "imgui_impl_glfw.h"
 #include "imgui_impl_opengl3.h"
 
+#include <algorithm>
 #include <ctime>
 #include <stdexcept>
 
@@ -77,13 +78,13 @@ void App::run()
     while (!glfwWindowShouldClose(m_window))
     {
         const float time = static_cast<float>(glfwGetTime());
-        const float dt = time - lastTime;
+        const float dt = std::min(time - lastTime, cfg::MAX_FRAME_TIME);
         lastTime = time;
 
         glfwPollEvents();
 
         // 1. Update the simulation, 2. place the camera on the *new* state, 3. draw.
-        handleInput(m_window, state);
+        handleInput(m_window, state, dt);
         stepSimulation(state, dt);
 
         // The framebuffer can differ from the requested window size (HiDPI,

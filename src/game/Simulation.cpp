@@ -6,7 +6,7 @@ void stepSimulation(GameState &s, float dt)
 {
     const Car before = s.car;
 
-    s.car.update(s.controls);
+    s.car.update(s.controls, dt);
 
     if (s.world.collides(s.car))
     {

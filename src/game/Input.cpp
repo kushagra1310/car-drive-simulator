@@ -33,7 +33,7 @@ private:
 
 } // namespace
 
-void handleInput(GLFWwindow *window, GameState &s)
+void handleInput(GLFWwindow *window, GameState &s, float dt)
 {
     static KeyLatch headlightKey(GLFW_KEY_H);
     static KeyLatch nightKey(GLFW_KEY_N);
@@ -49,10 +49,11 @@ void handleInput(GLFWwindow *window, GameState &s)
         s.controls.steerLeft = down(window, GLFW_KEY_A);
         s.controls.steerRight = down(window, GLFW_KEY_D);
 
+        const float fanRate = 0.03f; // per second
         if (down(window, GLFW_KEY_UP))
-            s.world.fanSpeed += 0.0005f;
+            s.world.fanSpeed += fanRate * dt;
         if (down(window, GLFW_KEY_DOWN))
-            s.world.fanSpeed -= 0.0005f;
+            s.world.fanSpeed -= fanRate * dt;
         s.world.fanSpeed = glm::clamp(s.world.fanSpeed, 0.0f, 0.5f);
 
         if (headlightKey.pressed(window))
@@ -67,22 +68,22 @@ void handleInput(GLFWwindow *window, GameState &s)
         s.gameOver = false;
     }
 
+    const float camPanRate = 60.0f; // degrees per second
     if (s.cameraMode == CameraMode::Ground)
     {
         if (down(window, GLFW_KEY_LEFT))
-            s.groundCamYaw += 1.0f;
+            s.groundCamYaw += camPanRate * dt;
         if (down(window, GLFW_KEY_RIGHT))
-            s.groundCamYaw -= 1.0f;
+            s.groundCamYaw -= camPanRate * dt;
         s.groundCamYaw = glm::clamp(s.groundCamYaw, -30.0f, 30.0f);
     }
 
-    const float heliRotSpeed = 1.0f;
     if (down(window, GLFW_KEY_LEFT))
-        s.heliCamYaw += heliRotSpeed;
+        s.heliCamYaw += camPanRate * dt;
     else if (down(window, GLFW_KEY_RIGHT))
-        s.heliCamYaw -= heliRotSpeed;
+        s.heliCamYaw -= camPanRate * dt;
     else
-        s.heliCamYaw = glm::mix(s.heliCamYaw, 0.0f, 0.05f);
+        s.heliCamYaw *= std::exp(-3.0f * dt); // ease back behind the car
     s.heliCamYaw = glm::clamp(s.heliCamYaw, -30.0f, 30.0f);
 
     for (int i = 0; i < static_cast<int>(CameraMode::Count); ++i)
