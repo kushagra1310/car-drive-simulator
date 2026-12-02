@@ -30,6 +30,12 @@ constexpr Atmosphere NIGHT{{0.05f, 0.08f, 0.15f}, 15.0f, 150.0f};
 static_assert(DAY.fogFar < cfg::CAMERA_FAR && NIGHT.fogFar < cfg::CAMERA_FAR,
               "fog must be opaque before the far clip plane");
 
+// Car lamps in car-local space (+Z is the front). The headlight positions are
+// also where the headlight spot lights start.
+constexpr glm::vec3 HEADLIGHTS[2] = {{0.7f, 0.1f, 1.95f}, {-0.7f, 0.1f, 1.95f}};
+constexpr glm::vec3 TAILLIGHTS[2] = {{0.7f, 0.1f, -1.95f}, {-0.7f, 0.1f, -1.95f}};
+constexpr glm::vec3 LAMP_SIZE(0.4f, 0.15f, 0.11f);
+
 std::string pointLight(int i, const char *field)
 {
     return "pointLights[" + std::to_string(i) + "]." + field;
@@ -43,6 +49,7 @@ std::string spotLight(int i, const char *field)
 
 SceneRenderer::SceneRenderer()
     : m_shader(assetPath("shaders/scene.vert"), assetPath("shaders/scene.frag")),
+      m_glowShader(assetPath("shaders/glow.vert"), assetPath("shaders/glow.frag")),
       m_cube(geometry::cuboid(1.0f, 1.0f, 1.0f)),
       m_cylinder(geometry::cylinder(0.5f, 0.3f, 20)),
       m_ground(geometry::groundPlane(cfg::GROUND_HALF_SIZE)),
@@ -57,6 +64,7 @@ SceneRenderer::SceneRenderer()
       m_lane(geometry::straightRoad(
           std::sqrt(cfg::RING_OUTER_RADIUS * cfg::RING_OUTER_RADIUS - 0.25f * cfg::ROAD_WIDTH * cfg::ROAD_WIDTH) - 0.1f,
           cfg::OUTER_INNER_EDGE_X + 0.1f, cfg::ROAD_WIDTH)),
+      m_quad(geometry::quad()),
       m_tex{Texture(assetPath("textures/brick.jpg")), Texture(assetPath("textures/wood.jpg")),
             Texture(assetPath("textures/glass.jpg")), Texture(assetPath("textures/grass.jpg")),
             Texture(assetPath("textures/asphalt.jpg")), Texture(assetPath("textures/leaves.jpg")),
@@ -123,6 +131,8 @@ void SceneRenderer::render(const GameState &s, const CameraView &camera,
     drawBuildings(s);
     drawRoofFans(s);
     drawTree(cfg::TREE_POSITION);
+
+    drawLampGlows(s, camera, projection);
 }
 
 void SceneRenderer::setupFrame(const GameState &s, const CameraView &camera,
@@ -194,12 +204,11 @@ void SceneRenderer::setupCarLights(const Car &car)
 {
     const glm::mat4 model = car.modelMatrix();
     const glm::vec3 aim = glm::normalize(car.forward());
-    const glm::vec3 localPos[2] = {{0.7f, 0.1f, 1.95f}, {-0.7f, 0.1f, 1.95f}};
     const glm::vec3 beam = car.headlightsOn ? glm::vec3(1.0f, 1.0f, 0.9f) * 2.0f : glm::vec3(0.0f);
 
     for (int i = 0; i < 2; ++i)
     {
-        m_shader.setVec3(spotLight(i, "position"), glm::vec3(model * glm::vec4(localPos[i], 1.0f)));
+        m_shader.setVec3(spotLight(i, "position"), glm::vec3(model * glm::vec4(HEADLIGHTS[i], 1.0f)));
         m_shader.setVec3(spotLight(i, "direction"), aim);
         m_shader.setFloat(spotLight(i, "cutOff"), std::cos(glm::radians(15.0f)));
         m_shader.setFloat(spotLight(i, "outerCutOff"), std::cos(glm::radians(25.0f)));
@@ -402,25 +411,27 @@ void SceneRenderer::drawCar(const Car &car)
     setMaterial(glm::vec3(0.05f), 2.0f, 128.0f);
     part({0.0f, 0.5f, -0.2f}, {1.6f, 0.45f, 2.0f});
 
-    // Headlights (front, local +Z)
-    m_shader.setBool("useEmission", true);
+    // Headlights (front, local +Z): pale glass when off, glowing when on.
+    // The halo around them is drawn later, in drawLampGlows().
     if (car.headlightsOn)
     {
+        setMaterial(glm::vec3(1.0f, 1.0f, 0.9f), 0.0f, 128.0f);
+        m_shader.setBool("useEmission", true);
         m_shader.setVec3("emissionColor", 1.5f, 1.5f, 1.2f);
-        m_shader.setFloat("specularStrength", 0.0f);
     }
     else
     {
-        m_shader.setVec3("emissionColor", 0.0f, 0.0f, 0.0f);
+        setMaterial(glm::vec3(0.55f, 0.55f, 0.5f), 1.5f, 64.0f);
     }
-    part({0.7f, 0.1f, 1.95f}, {0.4f, 0.15f, 0.11f});
-    part({-0.7f, 0.1f, 1.95f}, {0.4f, 0.15f, 0.11f});
+    for (const glm::vec3 &lamp : HEADLIGHTS)
+        part(lamp, LAMP_SIZE);
 
     // Tail lights (rear), brighter while braking
+    m_shader.setBool("useEmission", true);
     m_shader.setVec3("emissionColor", car.braking ? glm::vec3(2.5f, 0.0f, 0.0f) : glm::vec3(0.6f, 0.0f, 0.0f));
     setMaterial(glm::vec3(1.0f, 0.1f, 0.1f), 0.0f, 128.0f);
-    part({0.7f, 0.1f, -1.95f}, {0.4f, 0.15f, 0.11f});
-    part({-0.7f, 0.1f, -1.95f}, {0.4f, 0.15f, 0.11f});
+    for (const glm::vec3 &lamp : TAILLIGHTS)
+        part(lamp, LAMP_SIZE);
     m_shader.setBool("useEmission", false);
 
     // Spoiler
@@ -458,4 +469,72 @@ void SceneRenderer::drawWheel(const Car &car, const glm::mat4 &carModel, const g
     setMaterial(glm::vec3(0.15f), 0.5f, 32.0f);
     drawCube(glm::scale(wheel, glm::vec3(0.27f, 0.06f, 0.44f)));
     drawCube(glm::scale(wheel, glm::vec3(0.27f, 0.44f, 0.06f)));
+}
+
+// ---- lamp glows -----------------------------------------------------------------
+
+void SceneRenderer::drawLampGlows(const GameState &s, const CameraView &camera, const glm::mat4 &projection)
+{
+    const Car &car = s.car;
+    const bool headlights = car.headlightsOn;
+    const bool tailGlow = car.braking || s.night;
+    if (!headlights && !tailGlow)
+        return;
+
+    const Atmosphere &atmo = s.night ? NIGHT : DAY;
+    m_glowShader.use();
+    m_glowShader.setMat4("view", camera.view);
+    m_glowShader.setMat4("projection", projection);
+    m_glowShader.setFloat("fogNear", atmo.fogNear);
+    m_glowShader.setFloat("fogFar", atmo.fogFar);
+    m_glowShader.setFloat("pull", 0.4f);
+
+    // Additive and depth-tested, but without writing depth so overlapping
+    // halos all show and nothing drawn later is hidden behind a halo.
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glDepthMask(GL_FALSE);
+
+    const glm::mat4 model = car.modelMatrix();
+    const glm::vec3 forward = car.forward();
+    auto world = [&](const glm::vec3 &local) { return glm::vec3(model * glm::vec4(local, 1.0f)); };
+
+    if (headlights)
+    {
+        // The halo is what makes a lamp read as "on"; it is much stronger at
+        // night, when it is the brightest thing in view.
+        const glm::vec3 color = glm::vec3(1.0f, 0.95f, 0.8f) * (s.night ? 1.0f : 0.45f);
+        const float radius = s.night ? 1.4f : 0.6f;
+        for (const glm::vec3 &lamp : HEADLIGHTS)
+            drawGlow(world(lamp), forward, camera.position, color, radius);
+    }
+    if (tailGlow)
+    {
+        const float strength = car.braking ? (s.night ? 0.8f : 0.5f) : 0.4f;
+        const glm::vec3 color = glm::vec3(1.0f, 0.08f, 0.04f) * strength;
+        const float radius = car.braking ? 0.7f : 0.5f;
+        for (const glm::vec3 &lamp : TAILLIGHTS)
+            drawGlow(world(lamp), -forward, camera.position, color, radius);
+    }
+
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    m_shader.use();
+}
+
+void SceneRenderer::drawGlow(const glm::vec3 &position, const glm::vec3 &aim, const glm::vec3 &cameraPos,
+                             const glm::vec3 &color, float radius)
+{
+    // A lamp only glows towards the side it faces: full strength when seen
+    // head-on, fading out as the camera moves round to its side.
+    const float facing = glm::dot(aim, glm::normalize(cameraPos - position));
+    const float t = glm::clamp((facing - 0.05f) / 0.45f, 0.0f, 1.0f);
+    const float weight = t * t * (3.0f - 2.0f * t);
+    if (weight <= 0.0f)
+        return;
+
+    m_glowShader.setVec3("center", position);
+    m_glowShader.setFloat("radius", radius);
+    m_glowShader.setVec3("color", color * weight);
+    m_quad.draw();
 }

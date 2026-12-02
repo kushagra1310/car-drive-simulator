@@ -215,4 +215,18 @@ MeshData groundPlane(float s)
     m.indices = {0, 1, 2, 0, 2, 3};
     return m;
 }
+
+MeshData quad()
+{
+    const glm::vec3 normal(0.0f, 0.0f, 1.0f);
+    MeshData m;
+    m.vertices = {
+        {{-1.0f, -1.0f, 0.0f}, normal, {0.0f, 0.0f}},
+        {{1.0f, -1.0f, 0.0f}, normal, {1.0f, 0.0f}},
+        {{1.0f, 1.0f, 0.0f}, normal, {1.0f, 1.0f}},
+        {{-1.0f, 1.0f, 0.0f}, normal, {0.0f, 1.0f}},
+    };
+    m.indices = {0, 1, 2, 0, 2, 3};
+    return m;
+}
 } // namespace geometry

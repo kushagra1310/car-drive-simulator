@@ -32,4 +32,7 @@ MeshData straightRoad(float startX, float endX, float width);
 
 // Square ground plane of half-size `halfSize` in the XZ plane; UVs are in world units.
 MeshData groundPlane(float halfSize);
+
+// Square from -1 to 1 in the XY plane, facing +Z; used for billboards.
+MeshData quad();
 } // namespace geometry

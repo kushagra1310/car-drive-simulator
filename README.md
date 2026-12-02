@@ -5,7 +5,7 @@ A sleek, 3D driving simulation built from scratch using C++ and OpenGL. Drive a 
 ## Key Features
 * **Custom Sports Car:** Built from geometric primitives, featuring a glossy clear-coat finish, dark tinted windows, spoked silver rims that roll with the car, brake lights, and a carbon-fiber style spoiler.
 * **Dynamic Lighting Engine:**
-  * **Headlights (Spotlights):** The car projects dual headlight beams into the fog to illuminate the road ahead.
+  * **Headlights (Spotlights):** The car projects dual headlight beams into the fog to illuminate the road ahead, and the lamps themselves glow when seen from the front. Tail lights glow at night and flare up when braking.
   * **Streetlights (Point Lights):** Buildings carry swinging rooftop lamps, and lamp posts line the outer road. At night they glow and cast warm light onto the track.
   * **Sun / Moonlight (Directional Light):** A directional light whose colour and strength change between day and night.
 * **Atmospheric Depth:** Distance fog in the fragment shader, matched to the sky colour, blends the ground plane seamlessly into the horizon.
@@ -75,7 +75,7 @@ The game finds its `assets/` directory next to the executable, so it can be laun
 
 ```
 assets/
-  shaders/        scene.vert, scene.frag
+  shaders/        scene.vert/.frag (lit scene), glow.vert/.frag (lamp halos)
   textures/       brick, wood, glass, grass, asphalt, bark, leaves
 src/
   main.cpp        entry point
