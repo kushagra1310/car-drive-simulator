@@ -19,14 +19,6 @@
 #include <ctime>
 #include <stdexcept>
 
-namespace
-{
-void framebufferSizeCallback(GLFWwindow *, int width, int height)
-{
-    glViewport(0, 0, width, height);
-}
-} // namespace
-
 App::App()
 {
     glfwInit();
@@ -43,7 +35,6 @@ App::App()
     }
     glfwMakeContextCurrent(m_window);
     glfwSwapInterval(1);
-    glfwSetFramebufferSizeCallback(m_window, framebufferSizeCallback);
 
     if (!gladLoadGLLoader((GLADloadproc)glfwGetProcAddress))
     {
@@ -54,7 +45,6 @@ App::App()
 
     glEnable(GL_MULTISAMPLE);
     glEnable(GL_DEPTH_TEST);
-    glViewport(0, 0, cfg::WINDOW_WIDTH, cfg::WINDOW_HEIGHT);
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -90,17 +80,32 @@ void App::run()
         const float dt = time - lastTime;
         lastTime = time;
 
+        glfwPollEvents();
+
+        // 1. Update the simulation, 2. place the camera on the *new* state, 3. draw.
+        handleInput(m_window, state);
+        stepSimulation(state, dt);
+
+        // The framebuffer can differ from the requested window size (HiDPI,
+        // decorations, user resizing), so query it every frame.
+        int fbWidth = 0, fbHeight = 0;
+        glfwGetFramebufferSize(m_window, &fbWidth, &fbHeight);
+        if (fbWidth == 0 || fbHeight == 0)
+        {
+            // Minimised: nothing to draw and no vsync'd swap to pace the loop.
+            glfwWaitEvents();
+            continue;
+        }
+        glViewport(0, 0, fbWidth, fbHeight);
+
+        const CameraView camera = computeCamera(state, time);
+        const glm::mat4 projection = glm::perspective(
+            glm::radians(45.0f), static_cast<float>(fbWidth) / fbHeight, 0.1f, 100.0f);
+
         ImGui_ImplOpenGL3_NewFrame();
         ImGui_ImplGlfw_NewFrame();
         ImGui::NewFrame();
         drawHud(state);
-
-        const CameraView camera = computeCamera(state, time);
-        const glm::mat4 projection = glm::perspective(
-            glm::radians(45.0f), (float)cfg::WINDOW_WIDTH / cfg::WINDOW_HEIGHT, 0.1f, 100.0f);
-
-        handleInput(m_window, state);
-        stepSimulation(state, dt);
 
         renderer.render(state, camera, projection, time);
 
@@ -108,6 +113,5 @@ void App::run()
         ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
         glfwSwapBuffers(m_window);
-        glfwPollEvents();
     }
 }
